@@ -495,7 +495,7 @@ export default function AddMemberModal({
                 options={[
                   { value: "inherit", label: "Kế thừa theo Vai trò (Khuyên dùng)" },
                   { value: "fixed_8h", label: "Cố định 8 tiếng (Fixed 8h - Bắt buộc sau 8h)" },
-                  { value: "sliding_24h", label: "Trượt 24 tiếng khi thoát (Sliding 24h - Gia hạn khi truy cập)" },
+                  { value: "sliding_24h", label: "Trượt 3 ngày khi thoát (Sliding 3 ngày - Gia hạn khi truy cập)" },
                 ]}
               />
             </div>

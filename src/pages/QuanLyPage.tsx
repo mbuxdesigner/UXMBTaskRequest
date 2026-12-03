@@ -17,6 +17,7 @@ import {
   saveRoleSessionPolicies,
   resolveEffectiveSessionPolicy,
   DEFAULT_ROLE_SESSION_POLICIES,
+  INACTIVITY_LIMIT_24H_MS,
   type RoleSessionPolicies,
   type UserSessionPolicyOverride,
 } from "@/services/otpAuthService"
@@ -1798,11 +1799,11 @@ export default function QuanLyPage() {
     }
     setRoleSessionPolicies(updated)
     saveRoleSessionPolicies(updated)
-    toast.success(`Đã cập nhật chính sách phiên cho vai trò ${role}: ${policy === "sliding_24h" ? "Trượt 24h khi thoát" : "Cố định 8 tiếng"}!`)
+    toast.success(`Đã cập nhật chính sách phiên cho vai trò ${role}: ${policy === "sliding_24h" ? "Trượt 3 ngày khi thoát" : "Cố định 8 tiếng"}!`)
     logAdminAction(
       "Chính sách Phiên đăng nhập",
       `Vai trò: ${role}`,
-      `Chuyển sang: ${policy === "sliding_24h" ? "Trượt 24h khi thoát (Sliding Inactivity)" : "Cố định 8h (Fixed 8h)"}`,
+      `Chuyển sang: ${policy === "sliding_24h" ? "Trượt 3 ngày khi thoát (Sliding Inactivity)" : "Cố định 8h (Fixed 8h)"}`,
       "security"
     )
     syncMasterDataToSheet({ session_policies: updated })
@@ -1815,7 +1816,7 @@ export default function QuanLyPage() {
         if (effective !== sess.sessionPolicy) {
           sess.sessionPolicy = effective
           if (effective === "sliding_24h") {
-            sess.expiresAt = (sess.lastActiveAt || Date.now()) + 24 * 3600 * 1000
+            sess.expiresAt = (sess.lastActiveAt || Date.now()) + INACTIVITY_LIMIT_24H_MS
           } else {
             sess.expiresAt = (sess.loginAt || Date.now()) + 8 * 3600 * 1000
           }
@@ -1849,7 +1850,7 @@ export default function QuanLyPage() {
         if (effective !== sess.sessionPolicy) {
           sess.sessionPolicy = effective
           if (effective === "sliding_24h") {
-            sess.expiresAt = (sess.lastActiveAt || Date.now()) + 24 * 3600 * 1000
+            sess.expiresAt = (sess.lastActiveAt || Date.now()) + INACTIVITY_LIMIT_24H_MS
           } else {
             sess.expiresAt = (sess.loginAt || Date.now()) + 8 * 3600 * 1000
           }
@@ -2963,7 +2964,7 @@ export default function QuanLyPage() {
       sess.products = sanitizedMember.products
       sess.sessionPolicy = resolveEffectiveSessionPolicy(sanitizedMember.email, sanitizedMember.role, sanitizedMember.sessionPolicy)
       if (sess.sessionPolicy === "sliding_24h") {
-        sess.expiresAt = (sess.lastActiveAt || Date.now()) + 24 * 3600 * 1000
+        sess.expiresAt = (sess.lastActiveAt || Date.now()) + INACTIVITY_LIMIT_24H_MS
       } else {
         sess.expiresAt = (sess.loginAt || Date.now()) + 8 * 3600 * 1000
       }
@@ -3963,7 +3964,7 @@ export default function QuanLyPage() {
                                 const isSliding = effective === "sliding_24h";
                                 return (
                                   <span
-                                    title={hasOverride ? `Chính sách riêng: ${isSliding ? "Trượt 24h" : "Cố định 8h"}` : `Kế thừa vai trò ${member.role}: ${isSliding ? "Trượt 24h" : "Cố định 8h"}`}
+                                    title={hasOverride ? `Chính sách riêng: ${isSliding ? "Trượt 3 ngày" : "Cố định 8h"}` : `Kế thừa vai trò ${member.role}: ${isSliding ? "Trượt 3 ngày" : "Cố định 8h"}`}
                                     className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded font-medium border ${
                                       isSliding
                                         ? "bg-emerald-50 text-emerald-700 border-emerald-200/80"
@@ -3971,7 +3972,7 @@ export default function QuanLyPage() {
                                     }`}
                                   >
                                     <Clock className="w-2.5 h-2.5" />
-                                    <span>{isSliding ? "Trượt 24h" : "Cố định 8h"}</span>
+                                    <span>{isSliding ? "Trượt 3 ngày" : "Cố định 8h"}</span>
                                     {hasOverride && <span className="text-[9px] font-bold text-blue-600">(Riêng)</span>}
                                   </span>
                                 );
@@ -4236,9 +4237,9 @@ export default function QuanLyPage() {
                     <RefreshCw className="w-4 h-4" />
                   </div>
                   <div>
-                    <div className="font-semibold text-slate-900 mb-0.5">Cơ chế Trượt 24 tiếng khi thoát (Sliding 24h)</div>
+                    <div className="font-semibold text-slate-900 mb-0.5">Cơ chế Trượt 3 ngày khi thoát (Sliding 3 ngày)</div>
                     <p className="text-slate-500 leading-relaxed text-[11.5px]">
-                      Phiên duy trì liên tục và lưu trong bộ nhớ máy. Khi người dùng quay lại trong vòng 24 giờ kể từ lần thao tác cuối, phiên được tự động gia hạn thêm 24h. Chỉ hết hạn nếu vắng mặt &gt; 24h.
+                      Phiên duy trì liên tục và lưu trong bộ nhớ máy. Khi người dùng quay lại trong vòng 3 ngày kể từ lần thao tác cuối, phiên được tự động gia hạn thêm 3 ngày. Chỉ hết hạn nếu vắng mặt &gt; 3 ngày.
                     </p>
                   </div>
                 </div>
@@ -4266,25 +4267,25 @@ export default function QuanLyPage() {
                         {
                           role: "Design Owner" as const,
                           desc: "Quản lý tiến độ toàn bộ squad, duyệt yêu cầu và điều phối",
-                          recommendation: "Trượt 24h (Làm việc liên tục)",
+                          recommendation: "Trượt 3 ngày (Làm việc liên tục)",
                           colorClass: "bg-slate-100 text-slate-900 border-slate-300 font-semibold",
                         },
                         {
                           role: "Designer" as const,
                           desc: "Thực thi thiết kế UX/UI đa squad, cập nhật task hàng ngày",
-                          recommendation: "Trượt 24h (Trải nghiệm liền mạch)",
+                          recommendation: "Trượt 3 ngày (Trải nghiệm liền mạch)",
                           colorClass: "bg-blue-50 text-blue-700 border-blue-200 font-medium",
                         },
                         {
                           role: "PO" as const,
                           desc: "Product Owner gửi bài toán, theo dõi tiến độ và nhận bàn giao",
-                          recommendation: "Trượt 24h (Tiện lợi không gián đoạn)",
+                          recommendation: "Trượt 3 ngày (Tiện lợi không gián đoạn)",
                           colorClass: "bg-purple-50 text-purple-700 border-purple-200 font-semibold",
                         },
                         {
                           role: "Business" as const,
                           desc: "Nghiệp vụ / Khối kinh doanh đặt hàng và theo dõi yêu cầu",
-                          recommendation: "Trượt 24h (Tiện lợi không gián đoạn)",
+                          recommendation: "Trượt 3 ngày (Tiện lợi không gián đoạn)",
                           colorClass: "bg-amber-50 text-amber-800 border-amber-300 font-semibold",
                         },
                       ].map((item) => {
@@ -4325,10 +4326,10 @@ export default function QuanLyPage() {
                                       ? "bg-emerald-600 text-white shadow-2xs font-semibold"
                                       : "text-slate-500 hover:text-slate-900"
                                   }`}
-                                  title="Phiên duy trì 24 giờ tính từ lần cuối thao tác / thoát ứng dụng"
+                                  title="Phiên duy trì 3 ngày tính từ lần cuối thao tác / thoát ứng dụng"
                                 >
                                   <RefreshCw className="w-3 h-3" />
-                                  <span>Trượt 24h khi thoát</span>
+                                  <span>Trượt 3 ngày khi thoát</span>
                                 </button>
                               </div>
                             </td>
@@ -6597,7 +6598,7 @@ export default function QuanLyPage() {
                         Chính sách Phiên đăng nhập riêng (Session Policy):
                       </label>
                       <span className="text-[10px] text-slate-500 font-mono">
-                        Mặc định theo vai trò: {editingMember.role === "Admin" ? "Cố định 8h" : "Trượt 24h"}
+                        Mặc định theo vai trò: {editingMember.role === "Admin" ? "Cố định 8h" : "Trượt 3 ngày"}
                       </span>
                     </div>
                     <DropdownMenu
@@ -6611,7 +6612,7 @@ export default function QuanLyPage() {
                       options={[
                         { value: "inherit", label: "Kế thừa theo Vai trò (Khuyên dùng)" },
                         { value: "fixed_8h", label: "Cố định 8 tiếng (Fixed 8h - Bắt buộc sau 8h)" },
-                        { value: "sliding_24h", label: "Trượt 24 tiếng khi thoát (Sliding 24h - Tự gia hạn)" },
+                        { value: "sliding_24h", label: "Trượt 3 ngày khi thoát (Sliding 3 ngày - Tự gia hạn)" },
                       ]}
                     />
                     <p className="text-[11px] text-slate-400">

@@ -21,9 +21,9 @@ export const DEFAULT_ROLE_SESSION_POLICIES: RoleSessionPolicies = {
 
 export const SESSION_DURATION_HOURS = 8
 export const SESSION_DURATION_SECONDS = SESSION_DURATION_HOURS * 3600 // 8 tiếng = 28,800s
-export const SESSION_DURATION_SLIDING_HOURS = 24
-export const SESSION_DURATION_SLIDING_SECONDS = SESSION_DURATION_SLIDING_HOURS * 3600 // 24 tiếng = 86,400s
-export const INACTIVITY_LIMIT_24H_MS = SESSION_DURATION_SLIDING_HOURS * 3600 * 1000 // 86,400,000ms
+export const SESSION_DURATION_SLIDING_HOURS = 72 // 3 ngày = 72 tiếng
+export const SESSION_DURATION_SLIDING_SECONDS = SESSION_DURATION_SLIDING_HOURS * 3600 // 3 ngày = 259,200s
+export const INACTIVITY_LIMIT_24H_MS = SESSION_DURATION_SLIDING_HOURS * 3600 * 1000 // 259,200,000ms
 
 export interface UserSession {
   sessionToken: string
@@ -716,6 +716,7 @@ export function saveSession(
     lastActiveAt: now,
     expiresAt: now + durationSeconds * 1000,
   }
+  lastSessionSavedAt = Date.now()
   try {
     const serialized = JSON.stringify(session)
     try {
@@ -751,13 +752,25 @@ export function saveSession(
 
 export const LAST_USER_EMAIL_KEY = "ux_last_login_email"
 export const SESSION_EXPIRED_REASON_KEY = "ux_session_expired_reason"
+let lastSessionSavedAt = 0
 
 /**
  * Xử lý khi backend trả về session không hợp lệ hoặc đã hết hạn
  */
-export function handleSessionExpired(reason?: string) {
+export function handleSessionExpired(reason?: string, failedToken?: string) {
   const current = getStoredSession()
-  const email = current?.teamsEmail || current?.personalEmail || ""
+  if (!current) {
+    return
+  }
+  if (failedToken !== undefined) {
+    if (!failedToken || failedToken !== current.sessionToken) {
+      return
+    }
+  } else if (Date.now() - lastSessionSavedAt < 5000) {
+    return
+  }
+
+  const email = current.teamsEmail || current.personalEmail || ""
   if (email) {
     try {
       localStorage.setItem(LAST_USER_EMAIL_KEY, email)
@@ -1112,7 +1125,7 @@ export async function checkVerifiedStatusFromSheet(
         undefined,
         u.displayName || cleanEmail.split("@")[0],
         u.avatarUrl || "",
-        policy === "sliding_24h" ? 24 * 3600 : 8 * 3600,
+        policy === "sliding_24h" ? SESSION_DURATION_SLIDING_SECONDS : SESSION_DURATION_SECONDS,
         undefined,
         undefined,
         policy
@@ -1236,11 +1249,6 @@ export async function verifyTeamsOtp(
           } catch {}
         }
 
-        try {
-          const synced = await syncSessionRoleFromSheet()
-          if (synced) session = synced
-        } catch {}
-
         refreshAllDataOnLogin().catch((e) => console.warn("Background refresh on login:", e))
 
         return {
@@ -1330,7 +1338,7 @@ export async function searchProtectedData(query: string): Promise<{
 
     const result = await res.json()
     if (result.status === "unauthorized") {
-      handleSessionExpired(result.message)
+      handleSessionExpired(result.message, session.sessionToken)
       return {
         success: false,
         data: [],
@@ -1420,7 +1428,10 @@ export async function syncSessionRoleFromSheet(): Promise<UserSession | null> {
         return currentSession;
       }
       console.warn("Phiên làm việc đã hết hạn trên Google Sheet:", data.message);
-      handleSessionExpired(data.message || "Phiên đăng nhập đã hết hạn trên hệ thống. Vui lòng xác thực lại qua Teams.");
+      handleSessionExpired(
+        data.message || "Phiên đăng nhập đã hết hạn trên hệ thống. Vui lòng xác thực lại qua Teams.",
+        currentSession.sessionToken
+      );
       return null;
     }
 
@@ -1749,7 +1760,7 @@ export async function extendSession(): Promise<{
     current.squad,
     current.displayName,
     current.avatarUrl,
-    current.sessionPolicy === "sliding_24h" ? 24 * 3600 : 8 * 3600,
+    current.sessionPolicy === "sliding_24h" ? SESSION_DURATION_SLIDING_SECONDS : SESSION_DURATION_SECONDS,
     current.squads,
     current.products,
     current.sessionPolicy

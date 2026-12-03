@@ -153,10 +153,10 @@ async function fetchRemoteRequestRows(
       if (!data || data.status !== "success" || !Array.isArray(data.requests)) {
         if (data && (data.status === "unauthorized" || data.status === "forbidden")) {
           const isLocalHost = typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1" || window.location.hostname === "0.0.0.0");
-          if (!isLocalHost && !session.sessionToken.startsWith("MOCK_") && !session.sessionToken.startsWith("DEMO_")) {
-            handleSessionExpired();
+          if (data.status === "unauthorized" && !isLocalHost && !session.sessionToken.startsWith("MOCK_") && !session.sessionToken.startsWith("DEMO_")) {
+            handleSessionExpired(data.message, session.sessionToken);
           }
-          throw new Error(`UNAUTHORIZED: ${data.message || "Phiên đăng nhập không hợp lệ."}`);
+          throw new Error(`${data.status === "forbidden" ? "FORBIDDEN" : "UNAUTHORIZED"}: ${data.message || "Phiên đăng nhập không hợp lệ."}`);
         }
 
         const getUrl = new URL(url.toString())
@@ -1037,7 +1037,7 @@ export async function logRequestToGoogleSheet(
         }
       }
       if (data.status === "unauthorized") {
-        if (!envConfig.isLocal && !session?.sessionToken?.startsWith("MOCK_") && !session?.sessionToken?.startsWith("DEMO_")) handleSessionExpired(data.message)
+        if (!envConfig.isLocal && !session?.sessionToken?.startsWith("MOCK_") && !session?.sessionToken?.startsWith("DEMO_")) handleSessionExpired(data.message, session?.sessionToken)
         return {
           success: false,
           message: data.message || "Phiên đăng nhập đã hết hạn. Vui lòng xác thực lại qua Teams.",
@@ -1357,7 +1357,7 @@ export async function updateTaskProgressInSheet(
         }
       }
       if (data.status === "unauthorized") {
-        handleSessionExpired(data.message)
+        handleSessionExpired(data.message, payload.session_token)
       }
       return { success: false, message: data.message || "Không thể cập nhật trên Google Sheet." }
     } catch (err: unknown) {
@@ -1903,7 +1903,7 @@ export async function syncTeamMembersToSheet(
 
     if (data.status === "unauthorized") {
       if (!envConfig.isLocal && !session?.sessionToken?.startsWith("MOCK_") && !session?.sessionToken?.startsWith("DEMO_")) {
-        handleSessionExpired(data.message);
+        handleSessionExpired(data.message, session?.sessionToken);
       }
     }
 
@@ -2082,7 +2082,7 @@ export async function syncMasterDataToSheet(params: {
     }
 
     if (data.status === "unauthorized") {
-      if (!envConfig.isLocal && !session?.sessionToken?.startsWith("MOCK_") && !session?.sessionToken?.startsWith("DEMO_")) handleSessionExpired(data.message)
+      if (!envConfig.isLocal && !session?.sessionToken?.startsWith("MOCK_") && !session?.sessionToken?.startsWith("DEMO_")) handleSessionExpired(data.message, session?.sessionToken)
     }
 
     return {
@@ -2492,7 +2492,7 @@ export async function syncUserChatThreadsToCloud(params: {
     if (data.status === "unauthorized") {
       const isLocalHost = typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1" || window.location.hostname === "0.0.0.0")
       if (!isLocalHost && !session?.sessionToken?.startsWith("MOCK_") && !session?.sessionToken?.startsWith("DEMO_")) {
-        handleSessionExpired()
+        handleSessionExpired(data.message, session?.sessionToken)
       }
     }
     return {
@@ -2557,7 +2557,7 @@ export async function fetchUserChatThreadsFromCloud(
       if (data.status === "unauthorized" || data.status === "forbidden") {
         const isLocalHost = typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1" || window.location.hostname === "0.0.0.0")
         if (data.status === "unauthorized" && !isLocalHost && !session?.sessionToken?.startsWith("MOCK_") && !session?.sessionToken?.startsWith("DEMO_")) {
-          handleSessionExpired()
+          handleSessionExpired(data.message, session?.sessionToken)
         }
         return {
           success: false,

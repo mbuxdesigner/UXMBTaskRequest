@@ -2,13 +2,13 @@
  * ==============================================================================
  * GOOGLE APPS SCRIPT BACKEND FOR UX REQUEST PORTAL & TEAMS OTP AUTH (4-ROLE RBAC)
  * ==============================================================================
- * 
+ *
  * PHÂN QUYỀN 4 VAI TRÒ (RBAC MATRIX):
  * 1. Admin: Toàn quyền hệ thống, phân quyền User, cấu hình Webhook Teams, sync Projection.
  * 2. Design Owner: Quản lý & có thể sửa task, cập nhật tiến độ cho BẤT KỲ Designer nào.
  * 3. Designer: Chỉ cập nhật tiến độ & ghi Note cho task được giao cho chính mình.
  * 4. PO: Đặt hàng yêu cầu, xem tiến độ & nhận link bàn giao (Read-only).
- * 
+ *
  * KIẾN TRÚC TỐI ƯU 2 BẢNG JSON CORE (100 ĐIỂM):
  * - Bảng 1: [RAW_TASKS] -> Lưu toàn bộ Task Specs + Toàn bộ mảng lịch sử Activity Logs (task_updates)
  * - Bảng 2: [RAW_SETTINGS] -> Lưu Users, Roles, Selections Dropdown và Metadata hệ thống
@@ -49,51 +49,79 @@ const SHEET_AUDIT_LOGS = "AuditLogs";
 // Thư mục gốc: https://drive.google.com/drive/folders/1wgVKMhejp5b4G8efjXoIXpFaxQjzK69g
 // ==============================================================================
 const ROOT_DRIVE_FOLDER_ID = "1wgVKMhejp5b4G8efjXoIXpFaxQjzK69g";
-const ROOT_DRIVE_FOLDER_URL = "https://drive.google.com/drive/folders/1wgVKMhejp5b4G8efjXoIXpFaxQjzK69g?usp=sharing";
+const ROOT_DRIVE_FOLDER_URL =
+  "https://drive.google.com/drive/folders/1wgVKMhejp5b4G8efjXoIXpFaxQjzK69g?usp=sharing";
 
 const DRIVE_FOLDER_TAXONOMY = {
   CHAT_HISTORY: {
     folderName: "01_AI_Chat_History",
-    description: "Lịch sử trò chuyện và context trao đổi giữa nhân sự với AI Copilot (.json)",
-    aliases: ["UX_AI_Chat_History", "chat", "ai_chat", "01_AI_Chat_History"]
+    description:
+      "Lịch sử trò chuyện và context trao đổi giữa nhân sự với AI Copilot (.json)",
+    aliases: ["UX_AI_Chat_History", "chat", "ai_chat", "01_AI_Chat_History"],
   },
   AI_DOCUMENTS: {
     folderName: "02_AI_Documents_Artifacts",
-    description: "Tài liệu kỹ thuật, release notes, checklist và deliverables AI (.md, .pdf, .docx, .json)",
-    aliases: ["UX_AI_Artifacts", "doc", "artifacts", "ai_artifacts", "02_AI_Documents_Artifacts"]
+    description:
+      "Tài liệu kỹ thuật, release notes, checklist và deliverables AI (.md, .pdf, .docx, .json)",
+    aliases: [
+      "UX_AI_Artifacts",
+      "doc",
+      "artifacts",
+      "ai_artifacts",
+      "02_AI_Documents_Artifacts",
+    ],
   },
   EVENT_PHOTOS: {
     folderName: "03_Event_Photos_Media",
-    description: "Hình ảnh sự kiện, bằng chứng thực hiện, media timeline từ Planner (.jpg, .png, .webp)",
-    aliases: ["UX_Planner_Event_Attachments", "event", "event_photos", "planner_media", "03_Event_Photos_Media"]
+    description:
+      "Hình ảnh sự kiện, bằng chứng thực hiện, media timeline từ Planner (.jpg, .png, .webp)",
+    aliases: [
+      "UX_Planner_Event_Attachments",
+      "event",
+      "event_photos",
+      "planner_media",
+      "03_Event_Photos_Media",
+    ],
   },
   TASK_ATTACHMENTS: {
     folderName: "04_Task_Attachments",
-    description: "Tài liệu đầu vào, brief, đặc tả và file đính kèm các bài toán UX (.pdf, .xlsx, .zip...)",
-    aliases: ["UX_Portal_Attachments", "attachments", "tasks", "04_Task_Attachments"]
+    description:
+      "Tài liệu đầu vào, brief, đặc tả và file đính kèm các bài toán UX (.pdf, .xlsx, .zip...)",
+    aliases: [
+      "UX_Portal_Attachments",
+      "attachments",
+      "tasks",
+      "04_Task_Attachments",
+    ],
   },
   USER_AVATARS: {
     folderName: "05_User_Avatars",
-    description: "Ảnh đại diện nhân sự thuộc đội ngũ UX Team (.jpg, .png, .webp)",
-    aliases: ["UX_Portal_Avatars", "avatars", "user_avatars", "05_User_Avatars"]
-  }
+    description:
+      "Ảnh đại diện nhân sự thuộc đội ngũ UX Team (.jpg, .png, .webp)",
+    aliases: [
+      "UX_Portal_Avatars",
+      "avatars",
+      "user_avatars",
+      "05_User_Avatars",
+    ],
+  },
 };
 
 // Hằng số cấu hình
-const OTP_EXPIRY_MINUTES = 3;        // 3 phút hiệu lực mã OTP
-const SESSION_EXPIRY_MINUTES = 480;  // 8 tiếng hiệu lực phiên làm việc mặc định (480 phút)
-const SESSION_EXPIRY_MINUTES_8H = 480;   // 8 tiếng = 480 phút (Fixed 8h)
-const SESSION_EXPIRY_MINUTES_24H = 1440; // 24 tiếng = 1440 phút (Sliding Inactivity 24h)
-const INACTIVITY_LIMIT_24H_MS = 24 * 60 * 60 * 1000; // 86,400,000 ms (24 giờ)
+const OTP_EXPIRY_MINUTES = 3; // 3 phút hiệu lực mã OTP
+const SESSION_EXPIRY_MINUTES = 480; // 8 tiếng hiệu lực phiên làm việc mặc định (480 phút)
+const SESSION_EXPIRY_MINUTES_8H = 480; // 8 tiếng = 480 phút (Fixed 8h)
+const SESSION_EXPIRY_MINUTES_24H = 4320; // 3 ngày = 72 tiếng = 4320 phút (Sliding Inactivity 3 ngày)
+const INACTIVITY_LIMIT_24H_MS = 3 * 24 * 60 * 60 * 1000; // 259,200,000 ms (3 ngày)
 const DEFAULT_ROLE_SESSION_POLICIES = {
-  "Admin": "fixed_8h",
+  Admin: "sliding_24h",
   "Design Owner": "sliding_24h",
-  "Designer": "sliding_24h",
-  "PO": "sliding_24h",
-  "Business": "sliding_24h"
+  Designer: "sliding_24h",
+  PO: "fixed_8h",
+  Business: "fixed_8h",
 };
-const OTP_MAX_ATTEMPTS = 5;          // Tối đa 5 lần nhập sai
-const OTP_RESEND_COOLDOWN = 60;      // 60 giây chờ gửi lại
+const OTP_MAX_ATTEMPTS = 5; // Tối đa 5 lần nhập sai
+const OTP_RESEND_COOLDOWN = 60; // 60 giây chờ gửi lại
 
 // Default selections data
 const DEFAULT_SELECTIONS = {
@@ -102,7 +130,7 @@ const DEFAULT_SELECTIONS = {
     "Biz MBBank",
     "BaaS & Open API",
     "Design System & Nền tảng",
-    "Khác"
+    "Khác",
   ],
   request_types: [
     "Tính năng mới",
@@ -110,7 +138,7 @@ const DEFAULT_SELECTIONS = {
     "Cải thiện trải nghiệm hiện tại",
     "UX Research",
     "UX Review",
-    "Khác"
+    "Khác",
   ],
   expected_outputs: [
     "UX Recommendation",
@@ -120,7 +148,7 @@ const DEFAULT_SELECTIONS = {
     "Prototype",
     "UX Research",
     "Usability Testing",
-    "Chưa biết / Cần tư vấn UX"
+    "Chưa biết / Cần tư vấn UX",
   ],
   deadline_reasons: [
     "Ra mắt sản phẩm",
@@ -128,8 +156,8 @@ const DEFAULT_SELECTIONS = {
     "Yêu cầu quy định",
     "Chiến dịch marketing",
     "Đánh giá nội bộ",
-    "Khác"
-  ]
+    "Khác",
+  ],
 };
 
 // Default initial users
@@ -140,7 +168,8 @@ const DEFAULT_INITIAL_USERS = [
     teamsEmail: "admin@mbbank.com.vn",
     role: "Admin",
     status: "Active",
-    avatarUrl: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150"
+    avatarUrl:
+      "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150",
   },
   {
     displayName: "Nguyễn Văn Cường",
@@ -148,7 +177,8 @@ const DEFAULT_INITIAL_USERS = [
     teamsEmail: "lead.cuong@mbbank.com.vn",
     role: "Design Owner",
     status: "Active",
-    avatarUrl: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150"
+    avatarUrl:
+      "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150",
   },
   {
     displayName: "Lê Hoàng Nam",
@@ -156,7 +186,8 @@ const DEFAULT_INITIAL_USERS = [
     teamsEmail: "nam.designer@mbbank.com.vn",
     role: "Designer",
     status: "Active",
-    avatarUrl: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150"
+    avatarUrl:
+      "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150",
   },
   {
     displayName: "Trần Mai Lan",
@@ -164,8 +195,9 @@ const DEFAULT_INITIAL_USERS = [
     teamsEmail: "lan.po@mbbank.com.vn",
     role: "PO",
     status: "Active",
-    avatarUrl: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150"
-  }
+    avatarUrl:
+      "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150",
+  },
 ];
 
 /**
@@ -174,21 +206,48 @@ const DEFAULT_INITIAL_USERS = [
 function onOpen() {
   const ui = SpreadsheetApp.getUi();
   ui.createMenu("🚀 Tiện ích UX Portal")
-    .addItem("🔄 Phân tách & Đồng bộ toàn bộ dữ liệu ra bảng báo cáo", "syncAllProjections")
-    .addItem("👥 Đồng bộ 2 chiều Nhân sự (USERS ↔ RAW_SETTINGS)", "syncTwoWayUsers")
-    .addItem("⚙️ Khởi tạo cấu trúc 2 Bảng JSON Core (RAW_TASKS & RAW_SETTINGS)", "initCoreSheets")
-    .addItem("⏱️ Cài đặt tự động đồng bộ ngầm (Mỗi 15 phút)", "setupAutoProjectionTrigger")
+    .addItem(
+      "🔄 Phân tách & Đồng bộ toàn bộ dữ liệu ra bảng báo cáo",
+      "syncAllProjections",
+    )
+    .addItem(
+      "👥 Đồng bộ 2 chiều Nhân sự (USERS ↔ RAW_SETTINGS)",
+      "syncTwoWayUsers",
+    )
+    .addItem(
+      "⚙️ Khởi tạo cấu trúc 2 Bảng JSON Core (RAW_TASKS & RAW_SETTINGS)",
+      "initCoreSheets",
+    )
+    .addItem(
+      "⏱️ Cài đặt tự động đồng bộ ngầm (Mỗi 15 phút)",
+      "setupAutoProjectionTrigger",
+    )
     .addSeparator()
     .addItem("🔗 Cấu hình Teams Webhook URL", "promptSetTeamsWebhook")
     .addItem("🧪 Test gửi OTP qua Teams (testTeamsOtp)", "testTeamsOtp")
-    .addItem("📁 Test tạo Folder Drive & Lưu Avatar (testAvatarDrive)", "testAvatarDrive")
+    .addItem(
+      "📁 Test tạo Folder Drive & Lưu Avatar (testAvatarDrive)",
+      "testAvatarDrive",
+    )
     .addSeparator()
     .addItem("💾 Sao lưu thủ công ngay vào Drive", "manualBackupSpreadsheet")
-    .addItem("⏰ Kích hoạt sao lưu tự động hàng ngày (01:00 AM)", "setupDailyBackupTrigger")
+    .addItem(
+      "⏰ Kích hoạt sao lưu tự động hàng ngày (01:00 AM)",
+      "setupDailyBackupTrigger",
+    )
     .addSeparator()
-    .addItem("🛠️ Kiểm tra & Tự động sửa trùng mã Request ID", "fixDuplicateRequestIds")
-    .addItem("📊 Tách dữ liệu JSON cũ (Requests_Detail)", "parseJsonToDetailSheet")
-    .addItem("ℹ️ Xem hướng dẫn bảo mật Teams OTP & Phân quyền", "showHelpDialog")
+    .addItem(
+      "🛠️ Kiểm tra & Tự động sửa trùng mã Request ID",
+      "fixDuplicateRequestIds",
+    )
+    .addItem(
+      "📊 Tách dữ liệu JSON cũ (Requests_Detail)",
+      "parseJsonToDetailSheet",
+    )
+    .addItem(
+      "ℹ️ Xem hướng dẫn bảo mật Teams OTP & Phân quyền",
+      "showHelpDialog",
+    )
     .addToUi();
 }
 
@@ -216,9 +275,12 @@ function onEdit(e) {
 function syncTwoWayUsers() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const members = getOrInitTeamMembers(ss);
-  SpreadsheetApp.getUi().alert("✅ Đã đồng bộ thành công " + (members.length || 0) + " nhân sự giữa sheet USERS và RAW_SETTINGS!");
+  SpreadsheetApp.getUi().alert(
+    "✅ Đã đồng bộ thành công " +
+      (members.length || 0) +
+      " nhân sự giữa sheet USERS và RAW_SETTINGS!",
+  );
 }
-
 
 /**
  * Handle GET requests
@@ -226,15 +288,18 @@ function syncTwoWayUsers() {
 function doGet(e) {
   try {
     const action = (e && e.parameter && e.parameter.action) || "get_selections";
-    
+
     if (action === "ping") {
-      const webhookUrl = PropertiesService.getScriptProperties().getProperty("TEAMS_WEBHOOK_URL");
+      const webhookUrl =
+        PropertiesService.getScriptProperties().getProperty(
+          "TEAMS_WEBHOOK_URL",
+        );
       return createJsonResponse({
         status: "success",
         message: "Kết nối Google Sheet thành công!",
         sheet_name: SpreadsheetApp.getActiveSpreadsheet().getName(),
         teams_webhook_configured: Boolean(webhookUrl && webhookUrl.trim()),
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
       });
     }
 
@@ -243,14 +308,15 @@ function doGet(e) {
       return createJsonResponse({
         status: "success",
         selections: selections,
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
       });
     }
 
     if (action === "get_requests") {
       return createJsonResponse({
         status: "forbidden",
-        message: "Không hỗ trợ tải task qua GET. Vui lòng dùng phiên POST đã xác thực."
+        message:
+          "Không hỗ trợ tải task qua GET. Vui lòng dùng phiên POST đã xác thực.",
       });
     }
 
@@ -258,20 +324,24 @@ function doGet(e) {
       const result = fixDuplicateRequestIds();
       return createJsonResponse({
         status: "success",
-        message: "Đã tự động kiểm tra và sửa trùng lặp mã Request ID thành công!",
+        message:
+          "Đã tự động kiểm tra và sửa trùng lặp mã Request ID thành công!",
         result: result,
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
       });
     }
 
     if (action === "get_team_members" || action === "get_users") {
       const ss = SpreadsheetApp.getActiveSpreadsheet();
-      const users = (typeof getOrInitTeamMembers === "function") ? getOrInitTeamMembers(ss) : [];
+      const users =
+        typeof getOrInitTeamMembers === "function"
+          ? getOrInitTeamMembers(ss)
+          : [];
       return createJsonResponse({
         status: "success",
         users: users,
         members: users,
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
       });
     }
 
@@ -289,7 +359,7 @@ function doGet(e) {
         status: "success",
         message: "Đồng bộ và phân tách dữ liệu ra các Sheet View thành công!",
         result: result,
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
       });
     }
 
@@ -297,25 +367,39 @@ function doGet(e) {
       const result = initCoreSheets();
       return createJsonResponse({
         status: "success",
-        message: "Khởi tạo thành công toàn bộ cấu trúc Google Sheet (Core JSON + Auto Projection Views)!",
+        message:
+          "Khởi tạo thành công toàn bộ cấu trúc Google Sheet (Core JSON + Auto Projection Views)!",
         result: result,
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
       });
     }
 
-    if (action === "init_drive_folders" || action === "get_drive_storage_info") {
+    if (
+      action === "init_drive_folders" ||
+      action === "get_drive_storage_info"
+    ) {
       return initDriveFolderStructure();
     }
 
-    if (action === "check_session" || action === "touch_session" || action === "refresh_session") {
+    if (
+      action === "check_session" ||
+      action === "touch_session" ||
+      action === "refresh_session"
+    ) {
       const sessionToken = e.parameter.session_token;
       if (!sessionToken) {
-        return createJsonResponse({ status: "invalid", message: "Thiếu session token" });
+        return createJsonResponse({
+          status: "invalid",
+          message: "Thiếu session token",
+        });
       }
       const ss = SpreadsheetApp.getActiveSpreadsheet();
       const user = findUserBySessionToken(ss, sessionToken);
       if (!user) {
-        return createJsonResponse({ status: "expired", message: "Phiên đăng nhập đã hết hạn" });
+        return createJsonResponse({
+          status: "expired",
+          message: "Phiên đăng nhập đã hết hạn",
+        });
       }
       return createJsonResponse({
         status: "success",
@@ -329,8 +413,8 @@ function doGet(e) {
           teamsEmail: user.teamsEmail,
           displayName: user.displayName,
           avatarUrl: user.avatarUrl,
-          role: user.role
-        }
+          role: user.role,
+        },
       });
     }
 
@@ -340,22 +424,27 @@ function doGet(e) {
       return createJsonResponse({
         status: "success",
         members: members,
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
       });
     }
 
     if (action === "get_team_leaves" || action === "get_leaves") {
-      const forceRefresh = Boolean(e && e.parameter && e.parameter.refresh === "true");
+      const forceRefresh = Boolean(
+        e && e.parameter && e.parameter.refresh === "true",
+      );
       const leaves = fetchTeamLeavesData(forceRefresh);
       return createJsonResponse({
         status: "success",
         total: leaves.length,
         leaves: leaves,
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
       });
     }
 
-    if (action === "get_all_operational_data" || action === "get_planner_data") {
+    if (
+      action === "get_all_operational_data" ||
+      action === "get_planner_data"
+    ) {
       return handleGetUnifiedOperationalData(e);
     }
 
@@ -386,22 +475,26 @@ function doGet(e) {
         form_config: masterData["FORM_CONFIG"] || null,
         ia_trees: masterData["IA_TREES_DATA"] || null,
         session_policies: masterData["SESSION_POLICIES_CONFIG"] || null,
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
       });
     }
 
     if (action === "get_chat_threads") {
       return createJsonResponse({
         status: "forbidden",
-        message: "Không hỗ trợ tải lịch sử chat qua GET. Vui lòng dùng phiên POST đã xác thực."
+        message:
+          "Không hỗ trợ tải lịch sử chat qua GET. Vui lòng dùng phiên POST đã xác thực.",
       });
     }
 
-    return createJsonResponse({ status: "error", message: "Unknown action: " + action });
+    return createJsonResponse({
+      status: "error",
+      message: "Unknown action: " + action,
+    });
   } catch (error) {
     return createJsonResponse({
       status: "error",
-      message: error.toString()
+      message: error.toString(),
     });
   }
 }
@@ -465,7 +558,7 @@ function doPost(e) {
       return createJsonResponse({
         status: "success",
         message: "Đồng bộ phân tách dữ liệu thành công!",
-        result: result
+        result: result,
       });
     }
 
@@ -480,7 +573,11 @@ function doPost(e) {
     }
 
     // 11. ACTION: SYNC TEAM MEMBERS (RAW_SETTINGS, USERS, Users_View)
-    if (action === "sync_team_members" || action === "save_team_members" || action === "save_users") {
+    if (
+      action === "sync_team_members" ||
+      action === "save_team_members" ||
+      action === "save_users"
+    ) {
       return handleSyncTeamMembers(data);
     }
 
@@ -499,7 +596,10 @@ function doPost(e) {
       }
       const masterData = readMasterDataFromSettingsSheet(rawSettings);
       const members = getOrInitTeamMembers(ss);
-      const leaves = (data.include_leaves === true || data.include_leaves === "true") ? fetchTeamLeavesData(false) : [];
+      const leaves =
+        data.include_leaves === true || data.include_leaves === "true"
+          ? fetchTeamLeavesData(false)
+          : [];
       return createJsonResponse({
         status: "success",
         master_data: masterData,
@@ -519,24 +619,29 @@ function doPost(e) {
         session_policies: masterData["SESSION_POLICIES_CONFIG"] || null,
         team_events: masterData["TEAM_EVENTS_CONFIG"] || null,
         ai_artifacts: masterData["AI_ARTIFACTS_CONFIG"] || null,
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
       });
     }
 
     // 12c. ACTION: GET TEAM LEAVES
     if (action === "get_team_leaves" || action === "get_leaves") {
-      const forceRefresh = Boolean(data.refresh === true || data.refresh === "true");
+      const forceRefresh = Boolean(
+        data.refresh === true || data.refresh === "true",
+      );
       const leaves = fetchTeamLeavesData(forceRefresh);
       return createJsonResponse({
         status: "success",
         total: leaves.length,
         leaves: leaves,
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
       });
     }
 
     // 12d. ACTION: GET UNIFIED OPERATIONAL DATA
-    if (action === "get_all_operational_data" || action === "get_planner_data") {
+    if (
+      action === "get_all_operational_data" ||
+      action === "get_planner_data"
+    ) {
       return handleGetUnifiedOperationalData(data);
     }
 
@@ -546,30 +651,53 @@ function doPost(e) {
       return createJsonResponse({
         status: "success",
         members: members,
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
       });
     }
 
     // ACTION: TOUCH / REFRESH SESSION (SLIDING 24H ACTIVITY UPDATE)
-    if (action === "touch_session" || action === "refresh_session" || action === "check_session") {
+    if (
+      action === "touch_session" ||
+      action === "refresh_session" ||
+      action === "check_session"
+    ) {
       const sessionToken = String(data.session_token || "").trim();
       if (!sessionToken) {
-        return createJsonResponse({ status: "unauthorized", message: "Thiếu session token" });
+        return createJsonResponse({
+          status: "unauthorized",
+          message: "Thiếu session token",
+        });
       }
       const ss = SpreadsheetApp.getActiveSpreadsheet();
       const user = findUserBySessionToken(ss, sessionToken);
       if (!user) {
-        return createJsonResponse({ status: "unauthorized", message: "Phiên đăng nhập đã hết hạn hoặc không hợp lệ." });
+        return createJsonResponse({
+          status: "unauthorized",
+          message: "Phiên đăng nhập đã hết hạn hoặc không hợp lệ.",
+        });
       }
-      if ((data.force_save || action === "touch_session") && user.sessionPolicy === "sliding_24h") {
+      if (
+        (data.force_save || action === "touch_session") &&
+        user.sessionPolicy === "sliding_24h"
+      ) {
         try {
           const userSheet = ss.getSheetByName(SHEET_USERS_NAME);
           if (userSheet && userSheet.getLastRow() > 1) {
             const lastRow = userSheet.getLastRow();
-            const tokenColData = userSheet.getRange(2, 10, lastRow - 1, 1).getValues();
+            const tokenColData = userSheet
+              .getRange(2, 10, lastRow - 1, 1)
+              .getValues();
             for (let ti = 0; ti < tokenColData.length; ti++) {
               if (String(tokenColData[ti][0] || "").trim() === sessionToken) {
-                userSheet.getRange(ti + 2, 14).setValue(Utilities.formatDate(new Date(), "Asia/Ho_Chi_Minh", "dd/MM/yyyy HH:mm:ss"));
+                userSheet
+                  .getRange(ti + 2, 14)
+                  .setValue(
+                    Utilities.formatDate(
+                      new Date(),
+                      "Asia/Ho_Chi_Minh",
+                      "dd/MM/yyyy HH:mm:ss",
+                    ),
+                  );
                 break;
               }
             }
@@ -589,8 +717,8 @@ function doPost(e) {
           teamsEmail: user.teamsEmail,
           displayName: user.displayName,
           avatarUrl: user.avatarUrl,
-          role: user.role
-        }
+          role: user.role,
+        },
       });
     }
 
@@ -620,15 +748,21 @@ function doPost(e) {
     }
 
     // 15. ACTION: DRIVE STORAGE TAXONOMY INITIALIZATION & INFO
-    if (action === "init_drive_folders" || action === "get_drive_storage_info") {
+    if (
+      action === "init_drive_folders" ||
+      action === "get_drive_storage_info"
+    ) {
       return initDriveFolderStructure();
     }
 
-    return createJsonResponse({ status: "error", message: "Unknown POST action: " + action });
+    return createJsonResponse({
+      status: "error",
+      message: "Unknown POST action: " + action,
+    });
   } catch (error) {
     return createJsonResponse({
       status: "error",
-      message: "Lỗi xử lý hệ thống: " + error.toString()
+      message: "Lỗi xử lý hệ thống: " + error.toString(),
     });
   }
 }
@@ -656,10 +790,11 @@ function getOrInitRawTasksSheet(ss) {
       "Assignee",
       "Payload_JSON",
       "Created_At",
-      "Updated_At"
+      "Updated_At",
     ];
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
-    sheet.getRange(1, 1, 1, headers.length)
+    sheet
+      .getRange(1, 1, 1, headers.length)
       .setBackground("#0F172A")
       .setFontColor("#FFFFFF")
       .setFontWeight("bold")
@@ -686,14 +821,10 @@ function getOrInitRawSettingsSheet(ss) {
   let sheet = ss.getSheetByName(SHEET_RAW_SETTINGS);
   if (!sheet) {
     sheet = ss.insertSheet(SHEET_RAW_SETTINGS, 1);
-    const headers = [
-      "Config_Key",
-      "Payload_JSON",
-      "Updated_At",
-      "Updated_By"
-    ];
+    const headers = ["Config_Key", "Payload_JSON", "Updated_At", "Updated_By"];
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
-    sheet.getRange(1, 1, 1, headers.length)
+    sheet
+      .getRange(1, 1, 1, headers.length)
       .setBackground("#0F172A")
       .setFontColor("#FFFFFF")
       .setFontWeight("bold")
@@ -709,13 +840,13 @@ function getOrInitRawSettingsSheet(ss) {
       "USERS_LIST",
       JSON.stringify(DEFAULT_INITIAL_USERS, null, 2),
       now,
-      "System Admin"
+      "System Admin",
     ]);
     sheet.appendRow([
       "SELECTIONS_CONFIG",
       JSON.stringify(DEFAULT_SELECTIONS, null, 2),
       now,
-      "System Admin"
+      "System Admin",
     ]);
   }
   return sheet;
@@ -727,7 +858,11 @@ function getOrInitRawSettingsSheet(ss) {
 function isTestPayload(data) {
   if (!data) return false;
   if (data.is_test === true || data.is_test === "true") return true;
-  if (data.client_environment === "preview" || data.client_environment === "development") return true;
+  if (
+    data.client_environment === "preview" ||
+    data.client_environment === "development"
+  )
+    return true;
   if (data.env === "preview" || data.env === "development") return true;
   const reqId = String(data.request_id || "").trim();
   if (reqId.startsWith("REQ-TEST-") || reqId.startsWith("TEST-")) return true;
@@ -753,10 +888,11 @@ function getOrInitRawTasksTestSheet(ss) {
       "Assignee",
       "Payload_JSON",
       "Created_At",
-      "Updated_At"
+      "Updated_At",
     ];
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
-    sheet.getRange(1, 1, 1, headers.length)
+    sheet
+      .getRange(1, 1, 1, headers.length)
       .setBackground("#334155")
       .setFontColor("#FFFFFF")
       .setFontWeight("bold")
@@ -785,7 +921,8 @@ function getOrInitRawSettingsTestSheet(ss) {
     sheet = ss.insertSheet(SHEET_RAW_SETTINGS_TEST);
     const headers = ["Config_Key", "Payload_JSON", "Updated_At", "Updated_By"];
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
-    sheet.getRange(1, 1, 1, headers.length)
+    sheet
+      .getRange(1, 1, 1, headers.length)
       .setBackground("#475569")
       .setFontColor("#FFFFFF")
       .setFontWeight("bold")
@@ -806,7 +943,9 @@ function readMasterDataFromSettingsSheet(rawSettings) {
   const masterData = {};
   if (!rawSettings || rawSettings.getLastRow() <= 1) return masterData;
 
-  const rows = rawSettings.getRange(2, 1, rawSettings.getLastRow() - 1, 4).getValues();
+  const rows = rawSettings
+    .getRange(2, 1, rawSettings.getLastRow() - 1, 4)
+    .getValues();
   const rawMap = {};
   for (let i = 0; i < rows.length; i++) {
     const key = String(rows[i][0] || "").trim();
@@ -826,7 +965,7 @@ function readMasterDataFromSettingsSheet(rawSettings) {
       if (chunkCount > 0) {
         let fullStr = "";
         for (let c = 0; c < chunkCount; c++) {
-          fullStr += (rawMap[key + "_CHUNK_" + c] || "");
+          fullStr += rawMap[key + "_CHUNK_" + c] || "";
         }
         try {
           masterData[key] = JSON.parse(fullStr);
@@ -860,13 +999,15 @@ function initCoreSheets() {
   getOrInitTaskUpdatesSheet(ss);
   getOrInitLogsSheet(ss);
   const syncResult = syncAllProjections();
-  
+
   try {
-    SpreadsheetApp.getUi().alert("✅ Đã khởi tạo hoàn tất toàn bộ cấu trúc Google Sheet (RAW_TASKS, RAW_SETTINGS, Users, Views)!");
+    SpreadsheetApp.getUi().alert(
+      "✅ Đã khởi tạo hoàn tất toàn bộ cấu trúc Google Sheet (RAW_TASKS, RAW_SETTINGS, Users, Views)!",
+    );
   } catch (e) {
     // Chạy qua API web app (headless context)
   }
-  
+
   return {
     success: true,
     message: "Khởi tạo thành công toàn bộ cấu trúc Sheet",
@@ -879,9 +1020,9 @@ function initCoreSheets() {
       SHEET_SELECTIONS_VIEW,
       SHEET_USERS_NAME,
       SHEET_TASK_UPDATES_NAME,
-      SHEET_LOGS_NAME
+      SHEET_LOGS_NAME,
     ],
-    sync_result: syncResult
+    sync_result: syncResult,
   };
 }
 
@@ -897,24 +1038,27 @@ function initCoreSheets() {
 function projectTasksToHumanSheets() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let rawSheet = ss.getSheetByName(SHEET_RAW_TASKS);
-  
+
   // Fallback sang Requests_Log nếu chưa có RAW_TASKS
   if (!rawSheet || rawSheet.getLastRow() < 2) {
     rawSheet = ss.getSheetByName(SHEET_REQUESTS_LOG_NAME);
   }
-  if (!rawSheet || rawSheet.getLastRow() < 2) return { success: true, tasksCount: 0, logsCount: 0 };
+  if (!rawSheet || rawSheet.getLastRow() < 2)
+    return { success: true, tasksCount: 0, logsCount: 0 };
 
   const isRawTasks = rawSheet.getName() === SHEET_RAW_TASKS;
   const numCols = isRawTasks ? 10 : 3;
-  const rawData = rawSheet.getRange(2, 1, rawSheet.getLastRow() - 1, numCols).getValues();
-  
+  const rawData = rawSheet
+    .getRange(2, 1, rawSheet.getLastRow() - 1, numCols)
+    .getValues();
+
   const tasksViewRows = [];
   const logsViewRows = [];
 
   for (let i = 0; i < rawData.length; i++) {
     const jsonStr = isRawTasks ? rawData[i][7] : rawData[i][2];
     if (!jsonStr) continue;
-    
+
     let task = null;
     try {
       task = JSON.parse(jsonStr);
@@ -922,12 +1066,17 @@ function projectTasksToHumanSheets() {
       continue;
     }
 
-    const reqId = task.request_id || (isRawTasks ? rawData[i][0] : rawData[i][1]);
+    const reqId =
+      task.request_id || (isRawTasks ? rawData[i][0] : rawData[i][1]);
     const title = task.title || (isRawTasks ? rawData[i][1] : "");
     const displayTitle = task.nickname || title;
 
     // Phòng vệ tầng 4 (Tier 4): Loại trừ toàn bộ task Test/Preview khỏi Tasks_View thực tế
-    if (isTestPayload(task) || String(reqId).startsWith("REQ-TEST-") || String(title).startsWith("[TEST]")) {
+    if (
+      isTestPayload(task) ||
+      String(reqId).startsWith("REQ-TEST-") ||
+      String(title).startsWith("[TEST]")
+    ) {
       continue;
     }
 
@@ -947,14 +1096,14 @@ function projectTasksToHumanSheets() {
       (task.deliverables && task.deliverables.figma_url) || task.doc_link || "",
       (task.deliverables && task.deliverables.spec_url) || "",
       task.submitted_at || (isRawTasks ? rawData[i][8] : rawData[i][0]),
-      task.last_updated || (isRawTasks ? rawData[i][9] : "")
+      task.last_updated || (isRawTasks ? rawData[i][9] : ""),
     ]);
 
     // 2. Dòng chi tiết cho Activity_Logs_View
     if (Array.isArray(task.task_updates) && task.task_updates.length > 0) {
       task.task_updates.forEach((u, idx) => {
         logsViewRows.push([
-          u.id || ("LOG-" + reqId + "-" + (idx + 1)),
+          u.id || "LOG-" + reqId + "-" + (idx + 1),
           reqId,
           title,
           u.timestamp || "",
@@ -963,7 +1112,7 @@ function projectTasksToHumanSheets() {
           u.new_phase || "",
           (typeof u.new_progress === "number" ? u.new_progress : 0) + "%",
           u.note || "",
-          u.deliverable_link || ""
+          u.deliverable_link || "",
         ]);
       });
     }
@@ -976,19 +1125,34 @@ function projectTasksToHumanSheets() {
   }
   tasksViewSheet.clearContents();
   const taskHeaders = [
-    "Mã Request", "Tiêu đề yêu cầu", "Sản phẩm", "Loại yêu cầu", "Khâu UX", "Trạng thái",
-    "Độ ưu tiên", "Designer phụ trách", "PO / Người tạo", "Hạn chót", "Tiến độ",
-    "Link Figma", "Link Spec", "Ngày tạo", "Cập nhật cuối"
+    "Mã Request",
+    "Tiêu đề yêu cầu",
+    "Sản phẩm",
+    "Loại yêu cầu",
+    "Khâu UX",
+    "Trạng thái",
+    "Độ ưu tiên",
+    "Designer phụ trách",
+    "PO / Người tạo",
+    "Hạn chót",
+    "Tiến độ",
+    "Link Figma",
+    "Link Spec",
+    "Ngày tạo",
+    "Cập nhật cuối",
   ];
   tasksViewSheet.getRange(1, 1, 1, taskHeaders.length).setValues([taskHeaders]);
-  tasksViewSheet.getRange(1, 1, 1, taskHeaders.length)
+  tasksViewSheet
+    .getRange(1, 1, 1, taskHeaders.length)
     .setBackground("#1E293B")
     .setFontColor("#FFFFFF")
     .setFontWeight("bold")
     .setHorizontalAlignment("center");
   tasksViewSheet.setFrozenRows(1);
   if (tasksViewRows.length > 0) {
-    tasksViewSheet.getRange(2, 1, tasksViewRows.length, taskHeaders.length).setValues(tasksViewRows);
+    tasksViewSheet
+      .getRange(2, 1, tasksViewRows.length, taskHeaders.length)
+      .setValues(tasksViewRows);
   }
 
   // Cập nhật Activity_Logs_View
@@ -998,21 +1162,36 @@ function projectTasksToHumanSheets() {
   }
   logsViewSheet.clearContents();
   const logHeaders = [
-    "Mã Log ID", "Mã Request", "Tiêu đề Task", "Thời gian", "Người thực hiện",
-    "Vai trò", "Khâu bàn giao", "Tiến độ", "Ghi chú hoạt động", "Link đính kèm"
+    "Mã Log ID",
+    "Mã Request",
+    "Tiêu đề Task",
+    "Thời gian",
+    "Người thực hiện",
+    "Vai trò",
+    "Khâu bàn giao",
+    "Tiến độ",
+    "Ghi chú hoạt động",
+    "Link đính kèm",
   ];
   logsViewSheet.getRange(1, 1, 1, logHeaders.length).setValues([logHeaders]);
-  logsViewSheet.getRange(1, 1, 1, logHeaders.length)
+  logsViewSheet
+    .getRange(1, 1, 1, logHeaders.length)
     .setBackground("#1E293B")
     .setFontColor("#FFFFFF")
     .setFontWeight("bold")
     .setHorizontalAlignment("center");
   logsViewSheet.setFrozenRows(1);
   if (logsViewRows.length > 0) {
-    logsViewSheet.getRange(2, 1, logsViewRows.length, logHeaders.length).setValues(logsViewRows);
+    logsViewSheet
+      .getRange(2, 1, logsViewRows.length, logHeaders.length)
+      .setValues(logsViewRows);
   }
 
-  return { success: true, tasksCount: tasksViewRows.length, logsCount: logsViewRows.length };
+  return {
+    success: true,
+    tasksCount: tasksViewRows.length,
+    logsCount: logsViewRows.length,
+  };
 }
 
 /**
@@ -1021,9 +1200,12 @@ function projectTasksToHumanSheets() {
 function projectTestTasksToHumanSheets() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let rawSheet = ss.getSheetByName(SHEET_RAW_TASKS_TEST);
-  if (!rawSheet || rawSheet.getLastRow() < 2) return { success: true, tasksCount: 0, logsCount: 0 };
+  if (!rawSheet || rawSheet.getLastRow() < 2)
+    return { success: true, tasksCount: 0, logsCount: 0 };
 
-  const rawData = rawSheet.getRange(2, 1, rawSheet.getLastRow() - 1, 10).getValues();
+  const rawData = rawSheet
+    .getRange(2, 1, rawSheet.getLastRow() - 1, 10)
+    .getValues();
   const tasksViewRows = [];
   const logsViewRows = [];
 
@@ -1056,13 +1238,13 @@ function projectTestTasksToHumanSheets() {
       (task.deliverables && task.deliverables.figma_url) || task.doc_link || "",
       (task.deliverables && task.deliverables.spec_url) || "",
       task.submitted_at || rawData[i][8],
-      task.last_updated || rawData[i][9]
+      task.last_updated || rawData[i][9],
     ]);
 
     if (Array.isArray(task.task_updates) && task.task_updates.length > 0) {
       task.task_updates.forEach((u, idx) => {
         logsViewRows.push([
-          u.id || ("LOG-" + reqId + "-" + (idx + 1)),
+          u.id || "LOG-" + reqId + "-" + (idx + 1),
           reqId,
           title,
           u.timestamp || "",
@@ -1071,7 +1253,7 @@ function projectTestTasksToHumanSheets() {
           u.new_phase || "",
           (typeof u.new_progress === "number" ? u.new_progress : 0) + "%",
           u.note || "",
-          u.deliverable_link || ""
+          u.deliverable_link || "",
         ]);
       });
     }
@@ -1081,40 +1263,70 @@ function projectTestTasksToHumanSheets() {
   if (!tasksViewSheet) tasksViewSheet = ss.insertSheet(SHEET_TASKS_TEST_VIEW);
   tasksViewSheet.clearContents();
   const taskHeaders = [
-    "Mã Request", "Tiêu đề yêu cầu [TEST]", "Sản phẩm", "Loại yêu cầu", "Khâu UX", "Trạng thái",
-    "Độ ưu tiên", "Designer phụ trách", "PO / Người tạo", "Hạn chót", "Tiến độ",
-    "Link Figma", "Link Spec", "Ngày tạo", "Cập nhật cuối"
+    "Mã Request",
+    "Tiêu đề yêu cầu [TEST]",
+    "Sản phẩm",
+    "Loại yêu cầu",
+    "Khâu UX",
+    "Trạng thái",
+    "Độ ưu tiên",
+    "Designer phụ trách",
+    "PO / Người tạo",
+    "Hạn chót",
+    "Tiến độ",
+    "Link Figma",
+    "Link Spec",
+    "Ngày tạo",
+    "Cập nhật cuối",
   ];
   tasksViewSheet.getRange(1, 1, 1, taskHeaders.length).setValues([taskHeaders]);
-  tasksViewSheet.getRange(1, 1, 1, taskHeaders.length)
+  tasksViewSheet
+    .getRange(1, 1, 1, taskHeaders.length)
     .setBackground("#334155")
     .setFontColor("#F8FAFC")
     .setFontWeight("bold")
     .setHorizontalAlignment("center");
   tasksViewSheet.setFrozenRows(1);
   if (tasksViewRows.length > 0) {
-    tasksViewSheet.getRange(2, 1, tasksViewRows.length, taskHeaders.length).setValues(tasksViewRows);
+    tasksViewSheet
+      .getRange(2, 1, tasksViewRows.length, taskHeaders.length)
+      .setValues(tasksViewRows);
   }
 
   let logsViewSheet = ss.getSheetByName(SHEET_LOGS_TEST_VIEW);
   if (!logsViewSheet) logsViewSheet = ss.insertSheet(SHEET_LOGS_TEST_VIEW);
   logsViewSheet.clearContents();
   const logHeaders = [
-    "Mã Log ID", "Mã Request", "Tiêu đề Task", "Thời gian", "Người thực hiện",
-    "Vai trò", "Khâu bàn giao", "Tiến độ", "Ghi chú hoạt động", "Link đính kèm"
+    "Mã Log ID",
+    "Mã Request",
+    "Tiêu đề Task",
+    "Thời gian",
+    "Người thực hiện",
+    "Vai trò",
+    "Khâu bàn giao",
+    "Tiến độ",
+    "Ghi chú hoạt động",
+    "Link đính kèm",
   ];
   logsViewSheet.getRange(1, 1, 1, logHeaders.length).setValues([logHeaders]);
-  logsViewSheet.getRange(1, 1, 1, logHeaders.length)
+  logsViewSheet
+    .getRange(1, 1, 1, logHeaders.length)
     .setBackground("#334155")
     .setFontColor("#F8FAFC")
     .setFontWeight("bold")
     .setHorizontalAlignment("center");
   logsViewSheet.setFrozenRows(1);
   if (logsViewRows.length > 0) {
-    logsViewSheet.getRange(2, 1, logsViewRows.length, logHeaders.length).setValues(logsViewRows);
+    logsViewSheet
+      .getRange(2, 1, logsViewRows.length, logHeaders.length)
+      .setValues(logsViewRows);
   }
 
-  return { success: true, tasksCount: tasksViewRows.length, logsCount: logsViewRows.length };
+  return {
+    success: true,
+    tasksCount: tasksViewRows.length,
+    logsCount: logsViewRows.length,
+  };
 }
 
 /**
@@ -1125,7 +1337,9 @@ function projectSettingsToHumanSheets() {
   const rawSheet = ss.getSheetByName(SHEET_RAW_SETTINGS);
   if (!rawSheet || rawSheet.getLastRow() < 2) return { success: true };
 
-  const rawData = rawSheet.getRange(2, 1, rawSheet.getLastRow() - 1, 4).getValues();
+  const rawData = rawSheet
+    .getRange(2, 1, rawSheet.getLastRow() - 1, 4)
+    .getValues();
 
   for (let i = 0; i < rawData.length; i++) {
     const key = rawData[i][0];
@@ -1134,28 +1348,36 @@ function projectSettingsToHumanSheets() {
 
     try {
       const parsed = JSON.parse(jsonStr);
-      
+
       // 1. Phân tách Users_View
       if (key === "USERS_LIST" && Array.isArray(parsed)) {
         let uSheet = ss.getSheetByName(SHEET_USERS_VIEW);
         if (!uSheet) uSheet = ss.insertSheet(SHEET_USERS_VIEW);
         uSheet.clearContents();
-        const headers = ["Họ tên", "Email Teams", "Email cá nhân", "Vai trò (RBAC)", "Trạng thái", "Avatar URL"];
+        const headers = [
+          "Họ tên",
+          "Email Teams",
+          "Email cá nhân",
+          "Vai trò (RBAC)",
+          "Trạng thái",
+          "Avatar URL",
+        ];
         uSheet.getRange(1, 1, 1, headers.length).setValues([headers]);
-        uSheet.getRange(1, 1, 1, headers.length)
+        uSheet
+          .getRange(1, 1, 1, headers.length)
           .setBackground("#1E293B")
           .setFontColor("#FFFFFF")
           .setFontWeight("bold")
           .setHorizontalAlignment("center");
         uSheet.setFrozenRows(1);
 
-        const rows = parsed.map(u => [
+        const rows = parsed.map((u) => [
           u.displayName || "",
           u.teamsEmail || "",
           u.personalEmail || "",
           u.role || "Designer",
           u.status || "Active",
-          u.avatarUrl || ""
+          u.avatarUrl || "",
         ]);
         if (rows.length > 0) {
           uSheet.getRange(2, 1, rows.length, headers.length).setValues(rows);
@@ -1167,9 +1389,15 @@ function projectSettingsToHumanSheets() {
         let sSheet = ss.getSheetByName(SHEET_SELECTIONS_VIEW);
         if (!sSheet) sSheet = ss.insertSheet(SHEET_SELECTIONS_VIEW);
         sSheet.clearContents();
-        const headers = ["Sản phẩm / Nền tảng", "Loại yêu cầu", "Output kỳ vọng", "Lý do thời hạn"];
+        const headers = [
+          "Sản phẩm / Nền tảng",
+          "Loại yêu cầu",
+          "Output kỳ vọng",
+          "Lý do thời hạn",
+        ];
         sSheet.getRange(1, 1, 1, headers.length).setValues([headers]);
-        sSheet.getRange(1, 1, 1, headers.length)
+        sSheet
+          .getRange(1, 1, 1, headers.length)
           .setBackground("#1E293B")
           .setFontColor("#FFFFFF")
           .setFontWeight("bold")
@@ -1180,7 +1408,12 @@ function projectSettingsToHumanSheets() {
         const reqTypes = parsed.request_types || [];
         const outputs = parsed.expected_outputs || [];
         const reasons = parsed.deadline_reasons || [];
-        const maxLen = Math.max(prods.length, reqTypes.length, outputs.length, reasons.length);
+        const maxLen = Math.max(
+          prods.length,
+          reqTypes.length,
+          outputs.length,
+          reasons.length,
+        );
 
         const rows = [];
         for (let j = 0; j < maxLen; j++) {
@@ -1188,7 +1421,7 @@ function projectSettingsToHumanSheets() {
             prods[j] || "",
             reqTypes[j] || "",
             outputs[j] || "",
-            reasons[j] || ""
+            reasons[j] || "",
           ]);
         }
         if (rows.length > 0) {
@@ -1207,7 +1440,13 @@ function syncAllProjections() {
   const tasksRes = projectTasksToHumanSheets();
   const settingsRes = projectSettingsToHumanSheets();
   try {
-    SpreadsheetApp.getUi().alert("✅ Đã phân tách và đồng bộ thành công:\n- " + (tasksRes.tasksCount || 0) + " bài toán (Tasks_View)\n- " + (tasksRes.logsCount || 0) + " hoạt động (Activity_Logs_View)");
+    SpreadsheetApp.getUi().alert(
+      "✅ Đã phân tách và đồng bộ thành công:\n- " +
+        (tasksRes.tasksCount || 0) +
+        " bài toán (Tasks_View)\n- " +
+        (tasksRes.logsCount || 0) +
+        " hoạt động (Activity_Logs_View)",
+    );
   } catch (e) {
     Logger.log("Synced projections: " + JSON.stringify(tasksRes));
   }
@@ -1230,7 +1469,9 @@ function setupAutoProjectionTrigger() {
     .everyMinutes(15)
     .create();
 
-  SpreadsheetApp.getUi().alert("⏱️ Đã cài đặt thành công Trigger chạy ngầm mỗi 15 phút!");
+  SpreadsheetApp.getUi().alert(
+    "⏱️ Đã cài đặt thành công Trigger chạy ngầm mỗi 15 phút!",
+  );
 }
 
 /**
@@ -1254,10 +1495,19 @@ function handleLogRequest(data) {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const isTest = isTestPayload(data);
     // Tier 2 Isolation: Tách bảng vật lý RAW_TASKS_TEST độc lập với RAW_TASKS
-    const rawSheet = isTest ? getOrInitRawTasksTestSheet(ss) : getOrInitRawTasksSheet(ss);
+    const rawSheet = isTest
+      ? getOrInitRawTasksTestSheet(ss)
+      : getOrInitRawTasksSheet(ss);
     const now = new Date();
-    const formattedDate = Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "dd/MM/yyyy HH:mm:ss");
-    const todayPrefix = (isTest ? "REQ-TEST-" : "UXMB-") + Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "yyyyMMdd") + "-";
+    const formattedDate = Utilities.formatDate(
+      now,
+      "Asia/Ho_Chi_Minh",
+      "dd/MM/yyyy HH:mm:ss",
+    );
+    const todayPrefix =
+      (isTest ? "REQ-TEST-" : "UXMB-") +
+      Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "yyyyMMdd") +
+      "-";
 
     // Quét toàn bộ mã ID đã tồn tại trong cột A của sheet đích để đảm bảo không bao giờ trùng lặp
     const existingIds = new Set();
@@ -1271,7 +1521,10 @@ function handleLogRequest(data) {
         if (idStr) {
           existingIds.add(idStr);
           if (idStr.startsWith(todayPrefix)) {
-            const seqNumPart = parseInt(idStr.substring(todayPrefix.length), 10);
+            const seqNumPart = parseInt(
+              idStr.substring(todayPrefix.length),
+              10,
+            );
             if (!isNaN(seqNumPart) && seqNumPart > maxDailySeq) {
               maxDailySeq = seqNumPart;
             }
@@ -1280,9 +1533,12 @@ function handleLogRequest(data) {
       }
     }
 
-    let finalRequestId = (data.request_id && !data.request_id.includes("TMP") && !data.request_id.includes("PENDING"))
-      ? String(data.request_id).trim() 
-      : "";
+    let finalRequestId =
+      data.request_id &&
+      !data.request_id.includes("TMP") &&
+      !data.request_id.includes("PENDING")
+        ? String(data.request_id).trim()
+        : "";
 
     // Kiểm tra định dạng ID cho môi trường Test
     if (isTest && finalRequestId && !finalRequestId.startsWith("REQ-TEST-")) {
@@ -1306,31 +1562,52 @@ function handleLogRequest(data) {
     // Tier 3 Isolation: Tự động gắn tiền tố [TEST] vào tiêu đề nếu là môi trường Test
     if (isTest) {
       const rawTitle = String(rawObj.title || "Yêu cầu thiết kế UX").trim();
-      rawObj.title = rawTitle.startsWith("[TEST]") ? rawTitle : ("[TEST] " + rawTitle);
+      rawObj.title = rawTitle.startsWith("[TEST]")
+        ? rawTitle
+        : "[TEST] " + rawTitle;
       rawObj.is_test = true;
-      rawObj.client_environment = data.client_environment || data.env || "preview";
+      rawObj.client_environment =
+        data.client_environment || data.env || "preview";
     }
 
     if (!rawObj.submitted_at) rawObj.submitted_at = formattedDate;
     if (!rawObj.last_updated) rawObj.last_updated = formattedDate;
-    if (!rawObj.current_phase || rawObj.current_phase === "Phân loại" || rawObj.current_phase === "Chờ tiếp nhận") rawObj.current_phase = "Chờ xác nhận";
-    if (!rawObj.status || rawObj.status === "Đang phân loại" || rawObj.status === "Phân loại" || rawObj.status === "Chờ tiếp nhận") rawObj.status = "Chờ xác nhận";
+    if (
+      !rawObj.current_phase ||
+      rawObj.current_phase === "Phân loại" ||
+      rawObj.current_phase === "Chờ tiếp nhận"
+    )
+      rawObj.current_phase = "Chờ xác nhận";
+    if (
+      !rawObj.status ||
+      rawObj.status === "Đang phân loại" ||
+      rawObj.status === "Phân loại" ||
+      rawObj.status === "Chờ tiếp nhận"
+    )
+      rawObj.status = "Chờ xác nhận";
     if (!rawObj.progress || rawObj.progress === 15) rawObj.progress = 10;
     if (!rawObj.viewers) rawObj.viewers = [];
 
     if (!rawObj.task_updates || rawObj.task_updates.length === 0) {
       rawObj.task_updates = [
         {
-          id: "LOG-" + Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "yyyyMMdd-HHmmss"),
+          id:
+            "LOG-" +
+            Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "yyyyMMdd-HHmmss"),
           request_id: finalRequestId,
           timestamp: formattedDate,
-          updated_by: rawObj.requester_name || rawObj.requester_email || (isTest ? "Tester (Preview)" : "PO"),
+          updated_by:
+            rawObj.requester_name ||
+            rawObj.requester_email ||
+            (isTest ? "Tester (Preview)" : "PO"),
           author_role: "PO",
           new_phase: "Chờ xác nhận",
           new_progress: 10,
-          note: isTest ? "Khởi tạo yêu cầu thử nghiệm [TEST]" : "Khởi tạo yêu cầu thiết kế UX",
-          deliverable_link: ""
-        }
+          note: isTest
+            ? "Khởi tạo yêu cầu thử nghiệm [TEST]"
+            : "Khởi tạo yêu cầu thiết kế UX",
+          deliverable_link: "",
+        },
       ];
     }
 
@@ -1338,21 +1615,29 @@ function handleLogRequest(data) {
     finalRequestId = sanitizeFormulaCell(finalRequestId);
     if (rawObj.title) rawObj.title = sanitizeFormulaCell(rawObj.title);
     if (rawObj.product) rawObj.product = sanitizeFormulaCell(rawObj.product);
-    if (rawObj.current_phase) rawObj.current_phase = sanitizeFormulaCell(rawObj.current_phase);
+    if (rawObj.current_phase)
+      rawObj.current_phase = sanitizeFormulaCell(rawObj.current_phase);
     if (rawObj.status) rawObj.status = sanitizeFormulaCell(rawObj.status);
     if (rawObj.priority) rawObj.priority = sanitizeFormulaCell(rawObj.priority);
-    if (rawObj.assigned_designer) rawObj.assigned_designer = sanitizeFormulaCell(rawObj.assigned_designer);
-    if (rawObj.description) rawObj.description = sanitizeFormulaCell(rawObj.description);
+    if (rawObj.assigned_designer)
+      rawObj.assigned_designer = sanitizeFormulaCell(rawObj.assigned_designer);
+    if (rawObj.description)
+      rawObj.description = sanitizeFormulaCell(rawObj.description);
     if (rawObj.brief) rawObj.brief = sanitizeFormulaCell(rawObj.brief);
-    if (rawObj.user_problem) rawObj.user_problem = sanitizeFormulaCell(rawObj.user_problem);
-    if (rawObj.business_need) rawObj.business_need = sanitizeFormulaCell(rawObj.business_need);
+    if (rawObj.user_problem)
+      rawObj.user_problem = sanitizeFormulaCell(rawObj.user_problem);
+    if (rawObj.business_need)
+      rawObj.business_need = sanitizeFormulaCell(rawObj.business_need);
 
     const jsonPayloadString = JSON.stringify(rawObj);
 
     // Ghi 1 hàng vào RAW_TASKS (hoặc RAW_TASKS_TEST)
     rawSheet.appendRow([
       sanitizeFormulaCell(finalRequestId),
-      sanitizeFormulaCell(rawObj.title || (isTest ? "[TEST] Yêu cầu thiết kế UX" : "Yêu cầu thiết kế UX")),
+      sanitizeFormulaCell(
+        rawObj.title ||
+          (isTest ? "[TEST] Yêu cầu thiết kế UX" : "Yêu cầu thiết kế UX"),
+      ),
       sanitizeFormulaCell(rawObj.product || "Khác"),
       sanitizeFormulaCell(rawObj.current_phase || "Chờ xác nhận"),
       sanitizeFormulaCell(rawObj.status || "Chờ xác nhận"),
@@ -1360,17 +1645,18 @@ function handleLogRequest(data) {
       sanitizeFormulaCell(rawObj.assigned_designer || rawObj.ux_owner || ""),
       jsonPayloadString,
       formattedDate,
-      formattedDate
+      formattedDate,
     ]);
 
     // Ghi nhận Audit Log hệ thống
     recordAuditLog(ss, {
-      userEmail: rawObj.requester_email || (data.user && data.user.teamsEmail) || "-",
+      userEmail:
+        rawObj.requester_email || (data.user && data.user.teamsEmail) || "-",
       role: (data.user && data.user.role) || "PO",
       action: "CREATE_TASK",
       targetResource: finalRequestId,
       status: "SUCCESS",
-      details: "Tạo mới yêu cầu UX: " + (rawObj.title || "")
+      details: "Tạo mới yêu cầu UX: " + (rawObj.title || ""),
     });
 
     // Đồng bộ legacy Requests_Log nếu tồn tại (chỉ dành cho production)
@@ -1378,7 +1664,11 @@ function handleLogRequest(data) {
       try {
         const legSheet = ss.getSheetByName(SHEET_REQUESTS_LOG_NAME);
         if (legSheet) {
-          legSheet.appendRow([formattedDate, finalRequestId, jsonPayloadString]);
+          legSheet.appendRow([
+            formattedDate,
+            finalRequestId,
+            jsonPayloadString,
+          ]);
         }
       } catch (e) {}
     }
@@ -1394,15 +1684,17 @@ function handleLogRequest(data) {
 
     return createJsonResponse({
       status: "success",
-      message: isTest 
-        ? "Đã lưu yêu cầu vào RAW_TASKS_TEST thành công (Chế độ Preview/Test cách ly)!" 
+      message: isTest
+        ? "Đã lưu yêu cầu vào RAW_TASKS_TEST thành công (Chế độ Preview/Test cách ly)!"
         : "Đã lưu yêu cầu vào RAW_TASKS thành công!",
       request_id: finalRequestId,
       is_test: isTest,
-      client_environment: isTest ? (data.client_environment || "preview") : "production",
+      client_environment: isTest
+        ? data.client_environment || "preview"
+        : "production",
       target_sheet: isTest ? SHEET_RAW_TASKS_TEST : SHEET_RAW_TASKS,
       row: rawSheet.getLastRow(),
-      timestamp: formattedDate
+      timestamp: formattedDate,
     });
   } finally {
     try {
@@ -1423,12 +1715,14 @@ function handleUpdateTaskProgress(data) {
   const note = String(data.note || "Cập nhật tiến độ bài toán").trim();
   const figmaUrl = String(data.figma_url || "").trim();
   const assignedDesigner = String(data.assigned_designer || "").trim();
-  const clientEmail = String(data.client_email || data.clientEmail || "").trim();
+  const clientEmail = String(
+    data.client_email || data.clientEmail || "",
+  ).trim();
 
   if (!requestId) {
     return createJsonResponse({
       status: "error",
-      message: "Thiếu mã Request ID."
+      message: "Thiếu mã Request ID.",
     });
   }
 
@@ -1439,7 +1733,8 @@ function handleUpdateTaskProgress(data) {
   if (!user) {
     return createJsonResponse({
       status: "unauthorized",
-      message: "Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng xác thực lại qua Teams."
+      message:
+        "Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng xác thực lại qua Teams.",
     });
   }
 
@@ -1448,26 +1743,47 @@ function handleUpdateTaskProgress(data) {
   if (!csrfResult.valid) {
     return createJsonResponse({
       status: "forbidden",
-      message: csrfResult.message
+      message: csrfResult.message,
     });
   }
 
   // Luôn làm tươi vai trò mới nhất trực tiếp từ sheet USERS theo email
-  const userEmail = String(user.teamsEmail || user.personalEmail || clientEmail).trim().toLowerCase();
+  const userEmail = String(user.teamsEmail || user.personalEmail || clientEmail)
+    .trim()
+    .toLowerCase();
   if (userEmail) {
     const userSheet = ss.getSheetByName(SHEET_USERS_NAME);
     if (userSheet && userSheet.getLastRow() > 1) {
-      const uRows = userSheet.getRange(2, 1, userSheet.getLastRow() - 1, 6).getValues();
+      const uRows = userSheet
+        .getRange(2, 1, userSheet.getLastRow() - 1, 6)
+        .getValues();
       for (let u = 0; u < uRows.length; u++) {
-        const rowTEmail = String(uRows[u][3] || "").trim().toLowerCase();
-        const rowPEmail = String(uRows[u][2] || "").trim().toLowerCase();
-        if (rowTEmail === userEmail || rowPEmail === userEmail || (userEmail && (rowTEmail.includes(userEmail.split("@")[0]) || userEmail.includes(rowTEmail.split("@")[0])))) {
+        const rowTEmail = String(uRows[u][3] || "")
+          .trim()
+          .toLowerCase();
+        const rowPEmail = String(uRows[u][2] || "")
+          .trim()
+          .toLowerCase();
+        if (
+          rowTEmail === userEmail ||
+          rowPEmail === userEmail ||
+          (userEmail &&
+            (rowTEmail.includes(userEmail.split("@")[0]) ||
+              userEmail.includes(rowTEmail.split("@")[0])))
+        ) {
           var rawRole = String(uRows[u][5] || "").trim();
           if (rawRole) {
-            if (rawRole.toLowerCase().indexOf("admin") !== -1) user.role = "Admin";
-            else if (rawRole.toLowerCase().indexOf("owner") !== -1) user.role = "Design Owner";
-            else if (rawRole.toLowerCase().indexOf("po") !== -1) user.role = "PO";
-            else if (rawRole.toLowerCase().indexOf("biz") !== -1 || rawRole.toLowerCase().indexOf("business") !== -1) user.role = "Business";
+            if (rawRole.toLowerCase().indexOf("admin") !== -1)
+              user.role = "Admin";
+            else if (rawRole.toLowerCase().indexOf("owner") !== -1)
+              user.role = "Design Owner";
+            else if (rawRole.toLowerCase().indexOf("po") !== -1)
+              user.role = "PO";
+            else if (
+              rawRole.toLowerCase().indexOf("biz") !== -1 ||
+              rawRole.toLowerCase().indexOf("business") !== -1
+            )
+              user.role = "Business";
             else user.role = rawRole;
           }
           break;
@@ -1478,24 +1794,34 @@ function handleUpdateTaskProgress(data) {
 
   const userRole = String(user.role || "Designer").trim();
 
-  if (typeof data.nickname !== "undefined" && ["Admin", "Design Owner", "Designer"].indexOf(userRole) === -1) {
+  if (
+    typeof data.nickname !== "undefined" &&
+    ["Admin", "Design Owner", "Designer"].indexOf(userRole) === -1
+  ) {
     return createJsonResponse({
       status: "forbidden",
-      message: "Chỉ Designer, Design Owner hoặc Admin được đặt tên gợi nhớ cho bài toán."
+      message:
+        "Chỉ Designer, Design Owner hoặc Admin được đặt tên gợi nhớ cho bài toán.",
     });
   }
 
   if (userRole === "PO") {
-    const isPoApproval = note && (note.includes("chấp thuận bàn giao") || note.includes("duyệt"));
-    const isPoEdit = (typeof data.is_po_edit !== "undefined" && data.is_po_edit) ||
-                     (note && (note.includes("PO cập nhật đầu bài") || note.includes("đầu bài"))) ||
-                     (typeof data.squad_name !== "undefined" || typeof data.title !== "undefined" || typeof data.description !== "undefined");
+    const isPoApproval =
+      note && (note.includes("chấp thuận bàn giao") || note.includes("duyệt"));
+    const isPoEdit =
+      (typeof data.is_po_edit !== "undefined" && data.is_po_edit) ||
+      (note &&
+        (note.includes("PO cập nhật đầu bài") || note.includes("đầu bài"))) ||
+      typeof data.squad_name !== "undefined" ||
+      typeof data.title !== "undefined" ||
+      typeof data.description !== "undefined";
     const isCommentOnly = data.is_comment === true;
 
     if (!isPoApproval && !isPoEdit && !isCommentOnly) {
       return createJsonResponse({
         status: "forbidden",
-        message: "Tài khoản PO chỉ có quyền chỉnh sửa đầu bài hoặc duyệt bàn giao, không có quyền đổi khâu thiết kế UX."
+        message:
+          "Tài khoản PO chỉ có quyền chỉnh sửa đầu bài hoặc duyệt bàn giao, không có quyền đổi khâu thiết kế UX.",
       });
     }
   }
@@ -1513,7 +1839,11 @@ function handleUpdateTaskProgress(data) {
   const lastRow = rawSheet.getLastRow();
   let updatedItem = null;
   const now = new Date();
-  const formattedDate = Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "dd/MM/yyyy HH:mm:ss");
+  const formattedDate = Utilities.formatDate(
+    now,
+    "Asia/Ho_Chi_Minh",
+    "dd/MM/yyyy HH:mm:ss",
+  );
 
   if (lastRow > 1) {
     const rawRows = rawSheet.getRange(2, 1, lastRow - 1, 10).getValues();
@@ -1521,8 +1851,12 @@ function handleUpdateTaskProgress(data) {
       const rowReqId = String(rawRows[i][0] || "").trim();
       const rowTitle = String(rawRows[i][1] || "").trim();
       const targetTitle = String(data.title || "").trim();
-      const isMatch = rowReqId === requestId || 
-        (data.original_request_id && rowReqId === String(data.original_request_id).trim() && targetTitle && rowTitle === targetTitle);
+      const isMatch =
+        rowReqId === requestId ||
+        (data.original_request_id &&
+          rowReqId === String(data.original_request_id).trim() &&
+          targetTitle &&
+          rowTitle === targetTitle);
       if (isMatch) {
         let item = {};
         try {
@@ -1532,16 +1866,25 @@ function handleUpdateTaskProgress(data) {
         }
 
         if (userRole === "Designer") {
-          const currentAssigned = String(item.assigned_designer || item.ux_owner || "").toLowerCase();
+          const currentAssigned = String(
+            item.assigned_designer || item.ux_owner || "",
+          ).toLowerCase();
           const isAssigning = typeof data.assigned_designer !== "undefined";
-          const isUnassigned = !currentAssigned || currentAssigned === "chưa phân công" || currentAssigned === "đang phân công";
-          const displayNameLower = String(user.displayName || "").trim().toLowerCase();
-          const isAssignedToUser = (userEmail && currentAssigned.includes(userEmail)) ||
-                                   (displayNameLower && currentAssigned.includes(displayNameLower));
+          const isUnassigned =
+            !currentAssigned ||
+            currentAssigned === "chưa phân công" ||
+            currentAssigned === "đang phân công";
+          const displayNameLower = String(user.displayName || "")
+            .trim()
+            .toLowerCase();
+          const isAssignedToUser =
+            (userEmail && currentAssigned.includes(userEmail)) ||
+            (displayNameLower && currentAssigned.includes(displayNameLower));
           if (!isAssigning && !isUnassigned && !isAssignedToUser) {
             return createJsonResponse({
               status: "forbidden",
-              message: "Bạn chỉ có thể cập nhật các bài toán được phân công cho chính bạn."
+              message:
+                "Bạn chỉ có thể cập nhật các bài toán được phân công cho chính bạn.",
             });
           }
         }
@@ -1550,11 +1893,14 @@ function handleUpdateTaskProgress(data) {
         // delivery KPIs can compare the scheduled send date with the next transition.
         const previousPhase = String(item.current_phase || "").trim();
         const previousStatus = String(item.status || "").trim();
-        const commitmentDeadline = typeof data.design_deadline !== "undefined"
-          ? String(data.design_deadline || "").trim()
-          : String(item.design_deadline || "").trim();
+        const commitmentDeadline =
+          typeof data.design_deadline !== "undefined"
+            ? String(data.design_deadline || "").trim()
+            : String(item.design_deadline || "").trim();
         const newLogRecord = {
-          id: "LOG-" + Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "yyyyMMdd-HHmmss"),
+          id:
+            "LOG-" +
+            Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "yyyyMMdd-HHmmss"),
           request_id: requestId,
           timestamp: formattedDate,
           updated_by: user.displayName || userEmail,
@@ -1567,7 +1913,7 @@ function handleUpdateTaskProgress(data) {
           new_progress: newProgress || item.progress || 0,
           note: note,
           deliverable_link: figmaUrl || "",
-          is_comment: data.is_comment === true
+          is_comment: data.is_comment === true,
         };
 
         if (newPhase) item.current_phase = newPhase;
@@ -1578,7 +1924,11 @@ function handleUpdateTaskProgress(data) {
         } else if (newStatus === "Đã gửi PO" && !item.sent_to_po_at) {
           item.sent_to_po_at = new Date().toISOString();
         }
-        if (newStatus !== "Đã gửi PO" && newStatus !== "PO pending" && newStatus !== "Pending") {
+        if (
+          newStatus !== "Đã gửi PO" &&
+          newStatus !== "PO pending" &&
+          newStatus !== "Pending"
+        ) {
           item.sent_to_po_at = "";
           item.pending_reason = "";
         }
@@ -1600,17 +1950,32 @@ function handleUpdateTaskProgress(data) {
           item.planned_work_date = String(data.planned_work_date || "").trim();
         }
         if (data.is_po_edit) {
-          if (typeof data.squad_name !== "undefined" || typeof data.preferred_squad !== "undefined") {
-            const cleanSq = String(data.squad_name || data.preferred_squad || "").trim();
+          if (
+            typeof data.squad_name !== "undefined" ||
+            typeof data.preferred_squad !== "undefined"
+          ) {
+            const cleanSq = String(
+              data.squad_name || data.preferred_squad || "",
+            ).trim();
             item.squad_name = cleanSq;
             item.preferred_squad = cleanSq;
           }
-          if ((typeof data.title !== "undefined" && data.title) || (typeof data.new_title !== "undefined" && data.new_title)) {
-            item.title = sanitizeFormulaCell(String(data.new_title || data.title || "").trim());
+          if (
+            (typeof data.title !== "undefined" && data.title) ||
+            (typeof data.new_title !== "undefined" && data.new_title)
+          ) {
+            item.title = sanitizeFormulaCell(
+              String(data.new_title || data.title || "").trim(),
+            );
             rawSheet.getRange(i + 2, 2).setValue(item.title);
           }
-          if ((typeof data.product !== "undefined" && data.product) || (typeof data.new_product !== "undefined" && data.new_product)) {
-            item.product = sanitizeFormulaCell(String(data.new_product || data.product || "").trim());
+          if (
+            (typeof data.product !== "undefined" && data.product) ||
+            (typeof data.new_product !== "undefined" && data.new_product)
+          ) {
+            item.product = sanitizeFormulaCell(
+              String(data.new_product || data.product || "").trim(),
+            );
             rawSheet.getRange(i + 2, 3).setValue(item.product);
           }
           if (typeof data.request_type !== "undefined") {
@@ -1631,7 +1996,10 @@ function handleUpdateTaskProgress(data) {
           if (typeof data.deadline_reason !== "undefined") {
             item.deadline_reason = String(data.deadline_reason).trim();
           }
-          if (typeof data.doc_links !== "undefined" && Array.isArray(data.doc_links)) {
+          if (
+            typeof data.doc_links !== "undefined" &&
+            Array.isArray(data.doc_links)
+          ) {
             item.doc_links = data.doc_links;
             if (data.doc_links.length > 0) {
               item.doc_link = data.doc_links.join("\n");
@@ -1644,7 +2012,10 @@ function handleUpdateTaskProgress(data) {
             const cleanSq = String(data.squad_name).trim();
             item.squad_name = cleanSq;
             item.preferred_squad = cleanSq;
-          } else if (data.preferred_squad && String(data.preferred_squad).trim()) {
+          } else if (
+            data.preferred_squad &&
+            String(data.preferred_squad).trim()
+          ) {
             const cleanSq = String(data.preferred_squad).trim();
             item.squad_name = cleanSq;
             item.preferred_squad = cleanSq;
@@ -1675,7 +2046,11 @@ function handleUpdateTaskProgress(data) {
           if (data.deadline_reason && String(data.deadline_reason).trim()) {
             item.deadline_reason = String(data.deadline_reason).trim();
           }
-          if (data.doc_links && Array.isArray(data.doc_links) && data.doc_links.length > 0) {
+          if (
+            data.doc_links &&
+            Array.isArray(data.doc_links) &&
+            data.doc_links.length > 0
+          ) {
             item.doc_links = data.doc_links;
             item.doc_link = data.doc_links.join("\n");
           }
@@ -1692,7 +2067,7 @@ function handleUpdateTaskProgress(data) {
         item.latest_update = {
           date: formattedDate,
           phase: newPhase || item.current_phase,
-          message: note
+          message: note,
         };
 
         if (typeof data.viewers !== "undefined") {
@@ -1701,7 +2076,9 @@ function handleUpdateTaskProgress(data) {
 
         if (typeof data.nickname !== "undefined") {
           const cleanNickname = String(data.nickname || "").trim();
-          item.nickname = cleanNickname ? sanitizeFormulaCell(cleanNickname) : "";
+          item.nickname = cleanNickname
+            ? sanitizeFormulaCell(cleanNickname)
+            : "";
         }
 
         if (!item.task_updates) item.task_updates = [];
@@ -1711,9 +2088,13 @@ function handleUpdateTaskProgress(data) {
         rawSheet.getRange(i + 2, 4).setValue(item.current_phase);
         rawSheet.getRange(i + 2, 5).setValue(item.status);
         rawSheet.getRange(i + 2, 7).setValue(item.assigned_designer || "");
-        
+
         let itemPayload = JSON.stringify(item);
-        if (itemPayload.length > 45000 && item.task_updates && item.task_updates.length > 30) {
+        if (
+          itemPayload.length > 45000 &&
+          item.task_updates &&
+          item.task_updates.length > 30
+        ) {
           // Bảo vệ chống tràn ô 50,000 ký tự: giữ 30 cập nhật/tin nhắn gần nhất trong JSON của task
           // Toàn bộ lịch sử chi tiết vĩnh viễn đã được lưu tại Sheet TASK_UPDATES & Activity_Logs_View
           const trimmedItem = Object.assign({}, item);
@@ -1736,19 +2117,28 @@ function handleUpdateTaskProgress(data) {
         if (typeof data.nickname !== "undefined") {
           SpreadsheetApp.flush();
           try {
-            const persistedItem = JSON.parse(String(payloadCell.getValue() || "{}"));
-            if (!Object.prototype.hasOwnProperty.call(persistedItem, "nickname") ||
-                persistedItem.nickname !== item.nickname) {
+            const persistedItem = JSON.parse(
+              String(payloadCell.getValue() || "{}"),
+            );
+            if (
+              !Object.prototype.hasOwnProperty.call(
+                persistedItem,
+                "nickname",
+              ) ||
+              persistedItem.nickname !== item.nickname
+            ) {
               return createJsonResponse({
                 status: "error",
-                message: "Nickname was not persisted to RAW_TASKS.Payload_JSON."
+                message:
+                  "Nickname was not persisted to RAW_TASKS.Payload_JSON.",
               });
             }
             updatedItem = persistedItem;
           } catch (nicknameReadbackError) {
             return createJsonResponse({
               status: "error",
-              message: "Could not verify nickname persistence in RAW_TASKS.Payload_JSON."
+              message:
+                "Could not verify nickname persistence in RAW_TASKS.Payload_JSON.",
             });
           }
         }
@@ -1763,15 +2153,18 @@ function handleUpdateTaskProgress(data) {
       const updatesSheet = ss.getSheetByName(SHEET_TASK_UPDATES_NAME);
       if (updatesSheet) {
         updatesSheet.appendRow([
-          "LOG-" + Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "yyyyMMdd-HHmmss"),
+          "LOG-" +
+            Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "yyyyMMdd-HHmmss"),
           requestId,
           formattedDate,
-          user.displayName ? (user.displayName + " (" + userEmail + ")") : userEmail,
+          user.displayName
+            ? user.displayName + " (" + userEmail + ")"
+            : userEmail,
           userRole,
           newPhase,
           newProgress + "%",
           note,
-          figmaUrl
+          figmaUrl,
         ]);
       }
     } catch (e) {}
@@ -1790,8 +2183,16 @@ function handleUpdateTaskProgress(data) {
     personalEmail: user.personalEmail,
     teamsEmail: user.teamsEmail,
     action: "UPDATE_TASK_PROGRESS",
-    details: "Cập nhật " + requestId + " sang " + newPhase + " (" + newProgress + "%) | Note: " + note,
-    status: "SUCCESS"
+    details:
+      "Cập nhật " +
+      requestId +
+      " sang " +
+      newPhase +
+      " (" +
+      newProgress +
+      "%) | Note: " +
+      note,
+    status: "SUCCESS",
   });
 
   return createJsonResponse({
@@ -1802,12 +2203,18 @@ function handleUpdateTaskProgress(data) {
     // Contract marker: the deployed version persists nickname in
     // RAW_TASKS.Payload_JSON and returns it with the updated task.
     nickname_persistence_version: 1,
-    nickname_persisted: typeof data.nickname === "undefined"
-      ? null
-      : Boolean(updatedItem && Object.prototype.hasOwnProperty.call(updatedItem, "nickname")),
-    nickname: updatedItem && Object.prototype.hasOwnProperty.call(updatedItem, "nickname")
-      ? updatedItem.nickname
-      : null
+    nickname_persisted:
+      typeof data.nickname === "undefined"
+        ? null
+        : Boolean(
+            updatedItem &&
+            Object.prototype.hasOwnProperty.call(updatedItem, "nickname"),
+          ),
+    nickname:
+      updatedItem &&
+      Object.prototype.hasOwnProperty.call(updatedItem, "nickname")
+        ? updatedItem.nickname
+        : null,
   });
 }
 
@@ -1818,11 +2225,12 @@ function handleGetRequestsSecure(data) {
   if (!callerUser) {
     return createJsonResponse({
       status: "unauthorized",
-      message: "Phiên đăng nhập không hợp lệ hoặc đã hết hạn."
+      message: "Phiên đăng nhập không hợp lệ hoặc đã hết hạn.",
     });
   }
 
-  const isTest = data.env === "preview" ||
+  const isTest =
+    data.env === "preview" ||
     data.env === "development" ||
     data.client_environment === "preview" ||
     data.client_environment === "development" ||
@@ -1834,7 +2242,7 @@ function handleGetRequestsSecure(data) {
     requests: requests,
     nickname_persistence_version: 1,
     client_environment: isTest ? "preview" : "production",
-    timestamp: new Date().toISOString()
+    timestamp: new Date().toISOString(),
   });
 }
 
@@ -1850,10 +2258,18 @@ function normalizeAccessValue_(value) {
 
 function taskMatchesUserIdentity_(task, callerUser, fields) {
   const emails = [callerUser.teamsEmail, callerUser.personalEmail]
-    .map(function (value) { return String(value || "").toLowerCase().trim(); })
+    .map(function (value) {
+      return String(value || "")
+        .toLowerCase()
+        .trim();
+    })
     .filter(Boolean);
-  const prefixes = emails.map(function (email) { return email.split("@")[0]; });
-  const names = [callerUser.displayName].map(normalizeAccessValue_).filter(Boolean);
+  const prefixes = emails.map(function (email) {
+    return email.split("@")[0];
+  });
+  const names = [callerUser.displayName]
+    .map(normalizeAccessValue_)
+    .filter(Boolean);
   const rawCandidates = [];
   fields.forEach(function (field) {
     const value = task && task[field];
@@ -1862,14 +2278,30 @@ function taskMatchesUserIdentity_(task, callerUser, fields) {
   });
 
   return rawCandidates.some(function (candidate) {
-    const raw = String(candidate || "").toLowerCase().trim();
+    const raw = String(candidate || "")
+      .toLowerCase()
+      .trim();
     const normalized = normalizeAccessValue_(candidate);
     if (!raw) return false;
-    if (emails.some(function (email) { return raw === email || raw.indexOf(email) !== -1; })) return true;
-    if (prefixes.some(function (prefix) {
-      return raw === prefix || raw.indexOf(prefix + "@") !== -1 || raw.indexOf(" " + prefix) !== -1;
-    })) return true;
-    return names.some(function (name) { return normalized === name; });
+    if (
+      emails.some(function (email) {
+        return raw === email || raw.indexOf(email) !== -1;
+      })
+    )
+      return true;
+    if (
+      prefixes.some(function (prefix) {
+        return (
+          raw === prefix ||
+          raw.indexOf(prefix + "@") !== -1 ||
+          raw.indexOf(" " + prefix) !== -1
+        );
+      })
+    )
+      return true;
+    return names.some(function (name) {
+      return normalized === name;
+    });
   });
 }
 
@@ -1879,15 +2311,24 @@ function filterRequestsForCaller_(requests, callerUser) {
   if (role === "Admin" || role === "Design Owner") return requests;
 
   return requests.filter(function (task) {
-    if (taskMatchesUserIdentity_(task, callerUser, ["viewers", "watchers"])) return true;
+    if (taskMatchesUserIdentity_(task, callerUser, ["viewers", "watchers"]))
+      return true;
     if (role === "Designer") {
       return taskMatchesUserIdentity_(task, callerUser, [
-        "assigned_designer", "assigned_designer_name", "assignee", "ux_owner"
+        "assigned_designer",
+        "assigned_designer_name",
+        "assignee",
+        "ux_owner",
       ]);
     }
     if (role === "PO" || role === "Business") {
       return taskMatchesUserIdentity_(task, callerUser, [
-        "requester_email", "requester_name", "created_by", "created_by_email", "author", "creator"
+        "requester_email",
+        "requester_name",
+        "created_by",
+        "created_by_email",
+        "author",
+        "creator",
       ]);
     }
     return false;
@@ -1911,13 +2352,15 @@ function getAllRequestsFromSheet(isTest) {
       isRawTasks = false;
     }
   }
-  
+
   if (!rawSheet || rawSheet.getLastRow() < 2) {
     return [];
   }
 
   const numCols = isRawTasks ? 10 : 3;
-  const rawRows = rawSheet.getRange(2, 1, rawSheet.getLastRow() - 1, numCols).getValues();
+  const rawRows = rawSheet
+    .getRange(2, 1, rawSheet.getLastRow() - 1, numCols)
+    .getValues();
   const requests = [];
   const seenIds = new Set();
   let hasFixedDuplicates = false;
@@ -1940,8 +2383,10 @@ function getAllRequestsFromSheet(isTest) {
       }
 
       if (!item.request_id && isRawTasks) item.request_id = rawRows[i][0];
-      if (!item.submitted_at && isRawTasks) item.submitted_at = String(rawRows[i][8] || "");
-      if (!item.priority && isRawTasks && rawRows[i][5]) item.priority = String(rawRows[i][5]);
+      if (!item.submitted_at && isRawTasks)
+        item.submitted_at = String(rawRows[i][8] || "");
+      if (!item.priority && isRawTasks && rawRows[i][5])
+        item.priority = String(rawRows[i][5]);
 
       // Tự động phát hiện và giải quyết mã trùng lặp (Self-Healing Deduplication)
       let curId = String(item.request_id || "").trim();
@@ -1976,7 +2421,9 @@ function getAllRequestsFromSheet(isTest) {
             rawSheet.getRange(i + 2, 1).setValue(curId); // Cột A: Request_ID
             rawSheet.getRange(i + 2, 8).setValue(JSON.stringify(item)); // Cột H: Payload_JSON
           } catch (err) {
-            Logger.log("Could not auto-repair duplicate row in RAW_TASKS: " + err);
+            Logger.log(
+              "Could not auto-repair duplicate row in RAW_TASKS: " + err,
+            );
           }
         }
       }
@@ -1995,15 +2442,31 @@ function getAllRequestsFromSheet(isTest) {
 
   // Item 14: Sensitive Data Masking for non-Admin/non-Designer (PO, Business)
   const callerRole = callerUser ? String(callerUser.role || "").trim() : "";
-  const callerEmail = callerUser ? String(callerUser.teamsEmail || callerUser.personalEmail || "").trim().toLowerCase() : "";
-  const callerSquad = callerUser ? String(callerUser.squad || "").trim().toLowerCase() : "";
+  const callerEmail = callerUser
+    ? String(callerUser.teamsEmail || callerUser.personalEmail || "")
+        .trim()
+        .toLowerCase()
+    : "";
+  const callerSquad = callerUser
+    ? String(callerUser.squad || "")
+        .trim()
+        .toLowerCase()
+    : "";
 
   if (callerUser && (callerRole === "PO" || callerRole === "Business")) {
     for (let r = 0; r < requests.length; r++) {
       const item = requests[r];
-      const itemRequester = String(item.requester_email || "").trim().toLowerCase();
-      const itemSquad = String(item.squad_name || item.preferred_squad || "").trim().toLowerCase();
-      const isMySquad = Boolean(callerSquad && itemSquad && (itemSquad.includes(callerSquad) || callerSquad.includes(itemSquad)));
+      const itemRequester = String(item.requester_email || "")
+        .trim()
+        .toLowerCase();
+      const itemSquad = String(item.squad_name || item.preferred_squad || "")
+        .trim()
+        .toLowerCase();
+      const isMySquad = Boolean(
+        callerSquad &&
+        itemSquad &&
+        (itemSquad.includes(callerSquad) || callerSquad.includes(itemSquad)),
+      );
       const isMyRequest = Boolean(callerEmail && itemRequester === callerEmail);
 
       if (!isMySquad && !isMyRequest) {
@@ -2011,10 +2474,13 @@ function getAllRequestsFromSheet(isTest) {
         item.title = "[Confidential - Restricted Squad]";
         item.description = "[Confidential - Restricted Squad]";
         if (item.brief) item.brief = "[Confidential - Restricted Squad]";
-        if (item.user_problem) item.user_problem = "[Confidential - Restricted Squad]";
-        if (item.business_need) item.business_need = "[Confidential - Restricted Squad]";
+        if (item.user_problem)
+          item.user_problem = "[Confidential - Restricted Squad]";
+        if (item.business_need)
+          item.business_need = "[Confidential - Restricted Squad]";
         if (item.problem) item.problem = "[Confidential - Restricted Squad]";
-        if (item.target_user) item.target_user = "[Confidential - Restricted Squad]";
+        if (item.target_user)
+          item.target_user = "[Confidential - Restricted Squad]";
       }
     }
   }
@@ -2028,7 +2494,11 @@ function getAllRequestsFromSheet(isTest) {
 function fixDuplicateRequestIds() {
   const reqs = getAllRequestsFromSheet();
   try {
-    SpreadsheetApp.getUi().alert("✅ Đã kiểm tra và xử lý trùng lặp mã Request ID thành công!\nTổng cộng: " + reqs.length + " bài toán.");
+    SpreadsheetApp.getUi().alert(
+      "✅ Đã kiểm tra và xử lý trùng lặp mã Request ID thành công!\nTổng cộng: " +
+        reqs.length +
+        " bài toán.",
+    );
   } catch (e) {
     Logger.log("fixDuplicateRequestIds completed: " + reqs.length + " items.");
   }
@@ -2045,8 +2515,11 @@ function fixDuplicateRequestIds() {
  * Xử lý yêu cầu OTP siêu tốc
  */
 function handleRequestOtpFast(data) {
-  const emailInput = String(data.email || "").trim().toLowerCase();
-  const genericMessage = "Nếu tài khoản hợp lệ và đang hoạt động, mã xác thực 6 số sẽ được gửi trực tiếp tới tài khoản Teams của bạn.";
+  const emailInput = String(data.email || "")
+    .trim()
+    .toLowerCase();
+  const genericMessage =
+    "Nếu tài khoản hợp lệ và đang hoạt động, mã xác thực 6 số sẽ được gửi trực tiếp tới tài khoản Teams của bạn.";
 
   if (!emailInput) {
     return createJsonResponse({ status: "success", message: genericMessage });
@@ -2061,7 +2534,7 @@ function handleRequestOtpFast(data) {
   if (inCooldown) {
     return createJsonResponse({
       status: "rate_limited",
-      message: "Vui lòng chờ 60 giây trước khi yêu cầu mã OTP mới."
+      message: "Vui lòng chờ 60 giây trước khi yêu cầu mã OTP mới.",
     });
   }
 
@@ -2070,7 +2543,8 @@ function handleRequestOtpFast(data) {
   if (currentCount >= 5) {
     return createJsonResponse({
       status: "rate_limited",
-      message: "Bạn đã vượt quá giới hạn yêu cầu OTP (tối đa 5 lần trong 10 phút). Vui lòng thử lại sau."
+      message:
+        "Bạn đã vượt quá giới hạn yêu cầu OTP (tối đa 5 lần trong 10 phút). Vui lòng thử lại sau.",
     });
   }
 
@@ -2078,69 +2552,103 @@ function handleRequestOtpFast(data) {
   const userSheet = getOrInitUsersSheet(ss);
   const userRowInfo = findUserRowByPersonalEmail(userSheet, emailInput);
 
-  if (userRowInfo && String(userRowInfo.status || "").toLowerCase() === "active" && userRowInfo.teamsEmail) {
+  if (
+    userRowInfo &&
+    String(userRowInfo.status || "").toLowerCase() === "active" &&
+    userRowInfo.teamsEmail
+  ) {
     // Cập nhật bộ đếm giới hạn tần suất (Sliding window rate limit)
     cache.put(cooldownKey, "1", 60); // 60s cooldown
     cache.put(countKey, String(currentCount + 1), 600); // 10 minutes sliding window
 
     const now = new Date();
     const otp = ("000000" + Math.floor(Math.random() * 1000000)).slice(-6);
-    const expiresDate = new Date(now.getTime() + OTP_EXPIRY_MINUTES * 60 * 1000);
-    const expiresStr = Utilities.formatDate(expiresDate, "Asia/Ho_Chi_Minh", "dd/MM/yyyy HH:mm:ss");
+    const expiresDate = new Date(
+      now.getTime() + OTP_EXPIRY_MINUTES * 60 * 1000,
+    );
+    const expiresStr = Utilities.formatDate(
+      expiresDate,
+      "Asia/Ho_Chi_Minh",
+      "dd/MM/yyyy HH:mm:ss",
+    );
 
-    cache.put("otp_" + emailInput, JSON.stringify({
-      otp: otp,
-      attempts: 0,
-      expiresAt: expiresDate.getTime(),
-      teamsEmail: userRowInfo.teamsEmail,
-      personalEmail: userRowInfo.personalEmail,
-      displayName: userRowInfo.displayName,
-      avatarUrl: userRowInfo.avatarUrl,
-      role: userRowInfo.role,
-      rowIndex: userRowInfo.rowIndex
-    }), OTP_EXPIRY_MINUTES * 60);
+    cache.put(
+      "otp_" + emailInput,
+      JSON.stringify({
+        otp: otp,
+        attempts: 0,
+        expiresAt: expiresDate.getTime(),
+        teamsEmail: userRowInfo.teamsEmail,
+        personalEmail: userRowInfo.personalEmail,
+        displayName: userRowInfo.displayName,
+        avatarUrl: userRowInfo.avatarUrl,
+        role: userRowInfo.role,
+        rowIndex: userRowInfo.rowIndex,
+      }),
+      OTP_EXPIRY_MINUTES * 60,
+    );
 
-    if (userSheet && userRowInfo.rowIndex && userSheet.getLastRow() >= userRowInfo.rowIndex) {
+    if (
+      userSheet &&
+      userRowInfo.rowIndex &&
+      userSheet.getLastRow() >= userRowInfo.rowIndex
+    ) {
       try {
-        userSheet.getRange(userRowInfo.rowIndex, 7, 1, 6).setValues([[
-          otp,
-          expiresStr,
-          0,
-          userRowInfo.sessionToken || "",
-          userRowInfo.sessionExpiresAt || "",
-          "Yêu cầu OTP lúc " + Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "HH:mm:ss dd/MM")
-        ]]);
+        userSheet
+          .getRange(userRowInfo.rowIndex, 7, 1, 6)
+          .setValues([
+            [
+              otp,
+              expiresStr,
+              0,
+              userRowInfo.sessionToken || "",
+              userRowInfo.sessionExpiresAt || "",
+              "Yêu cầu OTP lúc " +
+                Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "HH:mm:ss dd/MM"),
+            ],
+          ]);
       } catch (e) {}
     }
 
     const isTest = isTestPayload(data);
-    const webhookUrl = PropertiesService.getScriptProperties().getProperty("TEAMS_WEBHOOK_URL");
+    const webhookUrl =
+      PropertiesService.getScriptProperties().getProperty("TEAMS_WEBHOOK_URL");
     let webhookSent = false;
     let webhookError = null;
 
     // Tier 5 Isolation: Alert Suppression - Không bắn Webhook Teams thật khi ở môi trường Preview/Test
     if (isTest) {
-      Logger.log("[TIER 5 ALERT SUPPRESSION] Bỏ qua gửi Teams Webhook thật trên môi trường Preview/Dev cho: " + userRowInfo.teamsEmail);
+      Logger.log(
+        "[TIER 5 ALERT SUPPRESSION] Bỏ qua gửi Teams Webhook thật trên môi trường Preview/Dev cho: " +
+          userRowInfo.teamsEmail,
+      );
       logActionToSheet(ss, {
         personalEmail: userRowInfo.personalEmail,
         teamsEmail: userRowInfo.teamsEmail,
         action: "REQUEST_OTP_PREVIEW",
-        details: "[TIER 5 ALERT ISOLATION] Bỏ qua Webhook Teams thật để tránh spam kênh. Mã OTP test: " + otp,
-        status: "SUCCESS"
+        details:
+          "[TIER 5 ALERT ISOLATION] Bỏ qua Webhook Teams thật để tránh spam kênh. Mã OTP test: " +
+          otp,
+        status: "SUCCESS",
       });
       return createJsonResponse({
         status: "success",
-        message: "Mã xác thực đã được tạo (Môi trường Preview/Test - Kênh Teams thật được cách ly an toàn).",
+        message:
+          "Mã xác thực đã được tạo (Môi trường Preview/Test - Kênh Teams thật được cách ly an toàn).",
         expires_in: OTP_EXPIRY_MINUTES * 60,
         teams_webhook_configured: true,
         webhook_sent: false,
         is_test: true,
-        preview_otp: otp
+        preview_otp: otp,
       });
     }
 
     if (webhookUrl && webhookUrl.trim()) {
-      const webhookRes = sendOtpToTeams(webhookUrl, userRowInfo.teamsEmail, otp);
+      const webhookRes = sendOtpToTeams(
+        webhookUrl,
+        userRowInfo.teamsEmail,
+        otp,
+      );
       webhookSent = webhookRes.success;
       webhookError = webhookRes.error;
       if (webhookRes.success) {
@@ -2149,7 +2657,7 @@ function handleRequestOtpFast(data) {
           teamsEmail: userRowInfo.teamsEmail,
           action: "REQUEST_OTP",
           details: "Đã gửi OTP qua Teams (HTTP " + webhookRes.statusCode + ")",
-          status: "SUCCESS"
+          status: "SUCCESS",
         });
       } else {
         logActionToSheet(ss, {
@@ -2157,7 +2665,7 @@ function handleRequestOtpFast(data) {
           teamsEmail: userRowInfo.teamsEmail,
           action: "REQUEST_OTP_ERROR",
           details: "Lỗi gửi Webhook Teams: " + webhookRes.error,
-          status: "FAILED"
+          status: "FAILED",
         });
       }
     }
@@ -2168,14 +2676,14 @@ function handleRequestOtpFast(data) {
       expires_in: OTP_EXPIRY_MINUTES * 60,
       teams_webhook_configured: Boolean(webhookUrl && webhookUrl.trim()),
       webhook_sent: webhookSent,
-      webhook_error: webhookError
+      webhook_error: webhookError,
     });
   }
 
   return createJsonResponse({
     status: "success",
     message: genericMessage,
-    expires_in: OTP_EXPIRY_MINUTES * 60
+    expires_in: OTP_EXPIRY_MINUTES * 60,
   });
 }
 
@@ -2185,7 +2693,9 @@ function handleRequestOtpFast(data) {
  * 2. Kế thừa từ vai trò trong SESSION_POLICIES_CONFIG (hoặc DEFAULT_ROLE_SESSION_POLICIES)
  */
 function resolveUserSessionPolicy(ss, userEmail, userRole) {
-  const cleanEmail = String(userEmail || "").trim().toLowerCase();
+  const cleanEmail = String(userEmail || "")
+    .trim()
+    .toLowerCase();
   const targetRole = String(userRole || "Designer").trim();
 
   // 1. Kiểm tra ghi đè cá nhân trong Sheet USERS (cột 13)
@@ -2196,10 +2706,22 @@ function resolveUserSessionPolicy(ss, userEmail, userRole) {
       const lastCol = Math.max(14, userSheet.getLastColumn());
       const data = userSheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
       for (let i = 0; i < data.length; i++) {
-        const pEmail = String(data[i][2] || "").trim().toLowerCase();
-        const tEmail = String(data[i][3] || "").trim().toLowerCase();
-        if (pEmail === cleanEmail || tEmail === cleanEmail || (cleanEmail && (pEmail.includes(cleanEmail.split("@")[0]) || tEmail.includes(cleanEmail.split("@")[0])))) {
-          const userPolicy = String(data[i][12] || "").trim().toLowerCase();
+        const pEmail = String(data[i][2] || "")
+          .trim()
+          .toLowerCase();
+        const tEmail = String(data[i][3] || "")
+          .trim()
+          .toLowerCase();
+        if (
+          pEmail === cleanEmail ||
+          tEmail === cleanEmail ||
+          (cleanEmail &&
+            (pEmail.includes(cleanEmail.split("@")[0]) ||
+              tEmail.includes(cleanEmail.split("@")[0])))
+        ) {
+          const userPolicy = String(data[i][12] || "")
+            .trim()
+            .toLowerCase();
           if (userPolicy === "fixed_8h" || userPolicy === "sliding_24h") {
             return userPolicy;
           }
@@ -2213,19 +2735,31 @@ function resolveUserSessionPolicy(ss, userEmail, userRole) {
   try {
     const rawSettings = ss.getSheetByName(SHEET_RAW_SETTINGS);
     if (rawSettings && rawSettings.getLastRow() > 1) {
-      const rows = rawSettings.getRange(2, 1, rawSettings.getLastRow() - 1, 2).getValues();
+      const rows = rawSettings
+        .getRange(2, 1, rawSettings.getLastRow() - 1, 2)
+        .getValues();
       for (let r = 0; r < rows.length; r++) {
         if (rows[r][0] === "USERS_LIST" && rows[r][1]) {
           try {
             const members = JSON.parse(rows[r][1]);
             if (Array.isArray(members)) {
-              const found = members.find(function(m) {
-                const p = String(m.personalEmail || "").trim().toLowerCase();
-                const t = String(m.teamsEmail || "").trim().toLowerCase();
-                const e = String(m.email || "").trim().toLowerCase();
+              const found = members.find(function (m) {
+                const p = String(m.personalEmail || "")
+                  .trim()
+                  .toLowerCase();
+                const t = String(m.teamsEmail || "")
+                  .trim()
+                  .toLowerCase();
+                const e = String(m.email || "")
+                  .trim()
+                  .toLowerCase();
                 return p === cleanEmail || t === cleanEmail || e === cleanEmail;
               });
-              if (found && (found.sessionPolicy === "fixed_8h" || found.sessionPolicy === "sliding_24h")) {
+              if (
+                found &&
+                (found.sessionPolicy === "fixed_8h" ||
+                  found.sessionPolicy === "sliding_24h")
+              ) {
                 return found.sessionPolicy;
               }
             }
@@ -2253,7 +2787,9 @@ function parseVnDateToMs(ts) {
   if (!ts) return 0;
   if (ts instanceof Date) return ts.getTime();
   const str = String(ts).trim();
-  const dmy = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+  const dmy = str.match(
+    /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/,
+  );
   if (dmy) {
     return new Date(
       Number(dmy[3]),
@@ -2261,7 +2797,7 @@ function parseVnDateToMs(ts) {
       Number(dmy[1]),
       dmy[4] ? Number(dmy[4]) : 0,
       dmy[5] ? Number(dmy[5]) : 0,
-      dmy[6] ? Number(dmy[6]) : 0
+      dmy[6] ? Number(dmy[6]) : 0,
     ).getTime();
   }
   const parsed = new Date(str).getTime();
@@ -2281,7 +2817,18 @@ function clearUserSessionInSheet(ss, sessionToken, reason) {
       if (String(data[i][0] || "").trim() === sessionToken) {
         userSheet.getRange(i + 2, 10).setValue("");
         userSheet.getRange(i + 2, 11).setValue("");
-        userSheet.getRange(i + 2, 12).setValue(reason + " (" + Utilities.formatDate(new Date(), "Asia/Ho_Chi_Minh", "HH:mm:ss dd/MM") + ")");
+        userSheet
+          .getRange(i + 2, 12)
+          .setValue(
+            reason +
+              " (" +
+              Utilities.formatDate(
+                new Date(),
+                "Asia/Ho_Chi_Minh",
+                "HH:mm:ss dd/MM",
+              ) +
+              ")",
+          );
         userSheet.getRange(i + 2, 14).setValue("");
         break;
       }
@@ -2293,13 +2840,15 @@ function clearUserSessionInSheet(ss, sessionToken, reason) {
  * Xử lý xác thực OTP
  */
 function handleVerifyOtpFast(data) {
-  const emailInput = String(data.email || "").trim().toLowerCase();
+  const emailInput = String(data.email || "")
+    .trim()
+    .toLowerCase();
   const otpInput = String(data.otp || "").trim();
 
   if (!emailInput || !otpInput) {
     return createJsonResponse({
       status: "error",
-      message: "Vui lòng cung cấp email và mã OTP 6 chữ số."
+      message: "Vui lòng cung cấp email và mã OTP 6 chữ số.",
     });
   }
 
@@ -2319,7 +2868,7 @@ function handleVerifyOtpFast(data) {
     if (!otpObj || nowMs > otpObj.expiresAt) {
       return createJsonResponse({
         status: "error",
-        message: "Mã xác thực đã hết hạn (3 phút). Vui lòng lấy mã mới."
+        message: "Mã xác thực đã hết hạn (3 phút). Vui lòng lấy mã mới.",
       });
     }
 
@@ -2329,15 +2878,19 @@ function handleVerifyOtpFast(data) {
         cache.remove("otp_" + emailInput);
         return createJsonResponse({
           status: "error",
-          message: "Bạn đã nhập sai quá 5 lần. Vui lòng lấy mã mới."
+          message: "Bạn đã nhập sai quá 5 lần. Vui lòng lấy mã mới.",
         });
       }
-      cache.put("otp_" + emailInput, JSON.stringify(otpObj), OTP_EXPIRY_MINUTES * 60);
+      cache.put(
+        "otp_" + emailInput,
+        JSON.stringify(otpObj),
+        OTP_EXPIRY_MINUTES * 60,
+      );
       const rem = OTP_MAX_ATTEMPTS - otpObj.attempts;
       return createJsonResponse({
         status: "error",
         message: "Mã xác thực không chính xác. Còn " + rem + " lần thử.",
-        remaining_attempts: rem
+        remaining_attempts: rem,
       });
     }
 
@@ -2350,12 +2903,21 @@ function handleVerifyOtpFast(data) {
       try {
         const userSheet = ss.getSheetByName(SHEET_USERS_NAME);
         if (userSheet && userSheet.getLastRow() >= otpObj.rowIndex) {
-          const rawRoleVal = String(userSheet.getRange(otpObj.rowIndex, 6).getValue() || "").trim();
+          const rawRoleVal = String(
+            userSheet.getRange(otpObj.rowIndex, 6).getValue() || "",
+          ).trim();
           if (rawRoleVal) {
-            if (rawRoleVal.toLowerCase().indexOf("admin") !== -1) finalRole = "Admin";
-            else if (rawRoleVal.toLowerCase().indexOf("owner") !== -1) finalRole = "Design Owner";
-            else if (rawRoleVal.toLowerCase().indexOf("po") !== -1) finalRole = "PO";
-            else if (rawRoleVal.toLowerCase().indexOf("biz") !== -1 || rawRole.toLowerCase().indexOf("business") !== -1) finalRole = "Business";
+            if (rawRoleVal.toLowerCase().indexOf("admin") !== -1)
+              finalRole = "Admin";
+            else if (rawRoleVal.toLowerCase().indexOf("owner") !== -1)
+              finalRole = "Design Owner";
+            else if (rawRoleVal.toLowerCase().indexOf("po") !== -1)
+              finalRole = "PO";
+            else if (
+              rawRoleVal.toLowerCase().indexOf("biz") !== -1 ||
+              rawRoleVal.toLowerCase().indexOf("business") !== -1
+            )
+              finalRole = "Business";
             else finalRole = rawRoleVal;
           }
         }
@@ -2363,46 +2925,71 @@ function handleVerifyOtpFast(data) {
     }
 
     const sessionPolicy = resolveUserSessionPolicy(ss, emailInput, finalRole);
-    const durationMinutes = sessionPolicy === "sliding_24h" ? SESSION_EXPIRY_MINUTES_24H : SESSION_EXPIRY_MINUTES_8H;
-    const sessionToken = "ST_" + Utilities.getUuid().replace(/-/g, "").slice(0, 16);
+    const durationMinutes =
+      sessionPolicy === "sliding_24h"
+        ? SESSION_EXPIRY_MINUTES_24H
+        : SESSION_EXPIRY_MINUTES_8H;
+    const sessionToken =
+      "ST_" + Utilities.getUuid().replace(/-/g, "").slice(0, 16);
     const sessionExpiresDate = new Date(nowMs + durationMinutes * 60 * 1000);
-    const sessionExpiresStr = Utilities.formatDate(sessionExpiresDate, "Asia/Ho_Chi_Minh", "dd/MM/yyyy HH:mm:ss");
-    const nowStr = Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "dd/MM/yyyy HH:mm:ss");
-    const noteStr = sessionPolicy === "sliding_24h"
-      ? "Xác thực OTP (Trượt 24h) thành công lúc " + Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "HH:mm:ss dd/MM")
-      : "Xác thực OTP (Cố định 8h) thành công lúc " + Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "HH:mm:ss dd/MM");
+    const sessionExpiresStr = Utilities.formatDate(
+      sessionExpiresDate,
+      "Asia/Ho_Chi_Minh",
+      "dd/MM/yyyy HH:mm:ss",
+    );
+    const nowStr = Utilities.formatDate(
+      now,
+      "Asia/Ho_Chi_Minh",
+      "dd/MM/yyyy HH:mm:ss",
+    );
+    const noteStr =
+      sessionPolicy === "sliding_24h"
+        ? "Xác thực OTP (Trượt 3 ngày) thành công lúc " +
+          Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "HH:mm:ss dd/MM")
+        : "Xác thực OTP (Cố định 8h) thành công lúc " +
+          Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "HH:mm:ss dd/MM");
 
     if (otpObj.rowIndex) {
       try {
         const userSheet = ss.getSheetByName(SHEET_USERS_NAME);
         if (userSheet && userSheet.getLastRow() >= otpObj.rowIndex) {
-          userSheet.getRange(otpObj.rowIndex, 7, 1, 8).setValues([[
-            "VERIFIED (" + Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "HH:mm:ss") + ")",
-            "",
-            0,
-            sessionToken,
-            sessionExpiresStr,
-            noteStr,
-            sessionPolicy,
-            nowStr
-          ]]);
+          userSheet
+            .getRange(otpObj.rowIndex, 7, 1, 8)
+            .setValues([
+              [
+                "VERIFIED (" +
+                  Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "HH:mm:ss") +
+                  ")",
+                "",
+                0,
+                sessionToken,
+                sessionExpiresStr,
+                noteStr,
+                sessionPolicy,
+                nowStr,
+              ],
+            ]);
         }
       } catch (e) {}
     }
 
     // Lưu RAM Cache (giới hạn tối đa 21,600s = 6h của Google Apps Script CacheService)
     const cacheTtlSeconds = Math.min(21600, durationMinutes * 60);
-    cache.put("session_" + sessionToken, JSON.stringify({
-      personalEmail: otpObj.personalEmail || emailInput,
-      teamsEmail: otpObj.teamsEmail,
-      displayName: otpObj.displayName || otpObj.teamsEmail.split("@")[0],
-      avatarUrl: otpObj.avatarUrl || "",
-      role: finalRole,
-      sessionPolicy: sessionPolicy,
-      loginAt: nowMs,
-      lastActiveAt: nowMs,
-      expiresAt: sessionExpiresDate.getTime()
-    }), cacheTtlSeconds);
+    cache.put(
+      "session_" + sessionToken,
+      JSON.stringify({
+        personalEmail: otpObj.personalEmail || emailInput,
+        teamsEmail: otpObj.teamsEmail,
+        displayName: otpObj.displayName || otpObj.teamsEmail.split("@")[0],
+        avatarUrl: otpObj.avatarUrl || "",
+        role: finalRole,
+        sessionPolicy: sessionPolicy,
+        loginAt: nowMs,
+        lastActiveAt: nowMs,
+        expiresAt: sessionExpiresDate.getTime(),
+      }),
+      cacheTtlSeconds,
+    );
 
     let navItemsConfig = null;
     let navOrderConfig = null;
@@ -2428,7 +3015,7 @@ function handleVerifyOtpFast(data) {
       expires_in: durationMinutes * 60,
       last_active_at: nowMs,
       nav_items: navItemsConfig,
-      nav_order: navOrderConfig
+      nav_order: navOrderConfig,
     });
   }
 
@@ -2440,7 +3027,7 @@ function handleVerifyOtpFast(data) {
   if (!userRowInfo || !userRowInfo.currentOtp) {
     return createJsonResponse({
       status: "error",
-      message: "Mã xác thực không hợp lệ hoặc đã hết hạn. Vui lòng lấy mã mới."
+      message: "Mã xác thực không hợp lệ hoặc đã hết hạn. Vui lòng lấy mã mới.",
     });
   }
 
@@ -2451,46 +3038,72 @@ function handleVerifyOtpFast(data) {
     return createJsonResponse({
       status: "error",
       message: "Mã xác thực không chính xác. Còn " + rem + " lần thử.",
-      remaining_attempts: rem
+      remaining_attempts: rem,
     });
   }
 
-  const sessionPolicy = userRowInfo.sessionPolicy && userRowInfo.sessionPolicy !== "inherit"
-    ? userRowInfo.sessionPolicy
-    : resolveUserSessionPolicy(ss, emailInput, userRowInfo.role);
+  const sessionPolicy =
+    userRowInfo.sessionPolicy && userRowInfo.sessionPolicy !== "inherit"
+      ? userRowInfo.sessionPolicy
+      : resolveUserSessionPolicy(ss, emailInput, userRowInfo.role);
 
-  const durationMinutes = sessionPolicy === "sliding_24h" ? SESSION_EXPIRY_MINUTES_24H : SESSION_EXPIRY_MINUTES_8H;
-  const sessionToken = "ST_" + Utilities.getUuid().replace(/-/g, "").slice(0, 16);
+  const durationMinutes =
+    sessionPolicy === "sliding_24h"
+      ? SESSION_EXPIRY_MINUTES_24H
+      : SESSION_EXPIRY_MINUTES_8H;
+  const sessionToken =
+    "ST_" + Utilities.getUuid().replace(/-/g, "").slice(0, 16);
   const sessionExpiresDate = new Date(nowMs + durationMinutes * 60 * 1000);
-  const sessionExpiresStr = Utilities.formatDate(sessionExpiresDate, "Asia/Ho_Chi_Minh", "dd/MM/yyyy HH:mm:ss");
-  const nowStr = Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "dd/MM/yyyy HH:mm:ss");
-  const noteStr = sessionPolicy === "sliding_24h"
-    ? "Xác thực OTP (Trượt 24h) thành công lúc " + Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "HH:mm:ss dd/MM")
-    : "Xác thực OTP (Cố định 8h) thành công lúc " + Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "HH:mm:ss dd/MM");
+  const sessionExpiresStr = Utilities.formatDate(
+    sessionExpiresDate,
+    "Asia/Ho_Chi_Minh",
+    "dd/MM/yyyy HH:mm:ss",
+  );
+  const nowStr = Utilities.formatDate(
+    now,
+    "Asia/Ho_Chi_Minh",
+    "dd/MM/yyyy HH:mm:ss",
+  );
+  const noteStr =
+    sessionPolicy === "sliding_24h"
+      ? "Xác thực OTP (Trượt 3 ngày) thành công lúc " +
+        Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "HH:mm:ss dd/MM")
+      : "Xác thực OTP (Cố định 8h) thành công lúc " +
+        Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "HH:mm:ss dd/MM");
 
   const cacheTtlSeconds = Math.min(21600, durationMinutes * 60);
-  cache.put("session_" + sessionToken, JSON.stringify({
-    personalEmail: userRowInfo.personalEmail,
-    teamsEmail: userRowInfo.teamsEmail,
-    displayName: userRowInfo.displayName,
-    avatarUrl: userRowInfo.avatarUrl,
-    role: userRowInfo.role,
-    sessionPolicy: sessionPolicy,
-    loginAt: nowMs,
-    lastActiveAt: nowMs,
-    expiresAt: sessionExpiresDate.getTime()
-  }), cacheTtlSeconds);
+  cache.put(
+    "session_" + sessionToken,
+    JSON.stringify({
+      personalEmail: userRowInfo.personalEmail,
+      teamsEmail: userRowInfo.teamsEmail,
+      displayName: userRowInfo.displayName,
+      avatarUrl: userRowInfo.avatarUrl,
+      role: userRowInfo.role,
+      sessionPolicy: sessionPolicy,
+      loginAt: nowMs,
+      lastActiveAt: nowMs,
+      expiresAt: sessionExpiresDate.getTime(),
+    }),
+    cacheTtlSeconds,
+  );
 
-  userSheet.getRange(userRowInfo.rowIndex, 7, 1, 8).setValues([[
-    "VERIFIED (" + Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "HH:mm:ss") + ")",
-    "",
-    0,
-    sessionToken,
-    sessionExpiresStr,
-    noteStr,
-    sessionPolicy,
-    nowStr
-  ]]);
+  userSheet
+    .getRange(userRowInfo.rowIndex, 7, 1, 8)
+    .setValues([
+      [
+        "VERIFIED (" +
+          Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "HH:mm:ss") +
+          ")",
+        "",
+        0,
+        sessionToken,
+        sessionExpiresStr,
+        noteStr,
+        sessionPolicy,
+        nowStr,
+      ],
+    ]);
 
   recordAuditLog(ss, {
     userEmail: userRowInfo.teamsEmail || userRowInfo.personalEmail,
@@ -2498,7 +3111,8 @@ function handleVerifyOtpFast(data) {
     action: "OTP_VERIFY_LOGIN",
     targetResource: sessionToken,
     status: "SUCCESS",
-    details: "Đăng nhập thành công qua Teams OTP. Chính sách phiên: " + sessionPolicy
+    details:
+      "Đăng nhập thành công qua Teams OTP. Chính sách phiên: " + sessionPolicy,
   });
 
   let fallbackNavItems = null;
@@ -2525,7 +3139,7 @@ function handleVerifyOtpFast(data) {
     expires_in: durationMinutes * 60,
     last_active_at: nowMs,
     nav_items: fallbackNavItems,
-    nav_order: fallbackNavOrder
+    nav_order: fallbackNavOrder,
   });
 }
 
@@ -2534,7 +3148,9 @@ function handleVerifyOtpFast(data) {
  */
 function handleSearchProtectedData(data) {
   const sessionToken = String(data.session_token || "").trim();
-  const query = String(data.query || "").trim().toLowerCase();
+  const query = String(data.query || "")
+    .trim()
+    .toLowerCase();
 
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let user = findUserBySessionToken(ss, sessionToken);
@@ -2543,7 +3159,8 @@ function handleSearchProtectedData(data) {
   if (!user) {
     return createJsonResponse({
       status: "unauthorized",
-      message: "Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng xác thực lại qua Teams."
+      message:
+        "Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng xác thực lại qua Teams.",
     });
   }
 
@@ -2551,7 +3168,19 @@ function handleSearchProtectedData(data) {
   const logRequests = getAllRequestsFromSheet(false, user);
   for (let j = 0; j < logRequests.length; j++) {
     const req = logRequests[j];
-    const matchText = (req.request_id + " " + (req.nickname || "") + " " + req.title + " " + req.product + " " + req.requester_email + " " + req.description).toLowerCase();
+    const matchText = (
+      req.request_id +
+      " " +
+      (req.nickname || "") +
+      " " +
+      req.title +
+      " " +
+      req.product +
+      " " +
+      req.requester_email +
+      " " +
+      req.description
+    ).toLowerCase();
     if (!query || matchText.includes(query)) {
       results.push({
         id: req.request_id,
@@ -2569,7 +3198,7 @@ function handleSearchProtectedData(data) {
         phases: req.phases,
         latest_update: req.latest_update,
         submitted_at: req.submitted_at,
-        task_updates: req.task_updates || []
+        task_updates: req.task_updates || [],
       });
     }
   }
@@ -2583,8 +3212,8 @@ function handleSearchProtectedData(data) {
       teamsEmail: user.teamsEmail,
       displayName: user.displayName,
       avatarUrl: user.avatarUrl,
-      role: user.role
-    }
+      role: user.role,
+    },
   });
 }
 
@@ -2606,13 +3235,13 @@ function handleLogout(data) {
         action: "LOGOUT",
         targetResource: sessionToken,
         status: "SUCCESS",
-        details: "Người dùng chủ động đăng xuất"
+        details: "Người dùng chủ động đăng xuất",
       });
     }
   }
   return createJsonResponse({
     status: "success",
-    message: "Đã đăng xuất thành công."
+    message: "Đã đăng xuất thành công.",
   });
 }
 
@@ -2624,7 +3253,10 @@ function handleSetTeamsWebhook(data) {
   const webhookUrl = String(data.webhook_url || "").trim();
 
   if (!webhookUrl) {
-    return createJsonResponse({ status: "error", message: "Thiếu webhook_url" });
+    return createJsonResponse({
+      status: "error",
+      message: "Thiếu webhook_url",
+    });
   }
 
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -2633,7 +3265,8 @@ function handleSetTeamsWebhook(data) {
   if (!user) {
     return createJsonResponse({
       status: "unauthorized",
-      message: "Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng xác thực lại qua Teams."
+      message:
+        "Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng xác thực lại qua Teams.",
     });
   }
 
@@ -2645,11 +3278,13 @@ function handleSetTeamsWebhook(data) {
       action: "UNAUTHORIZED_CHANGE_WEBHOOK",
       targetResource: "ScriptProperties.TEAMS_WEBHOOK_URL",
       status: "FORBIDDEN",
-      details: "Người dùng không có quyền Admin cố gắng cấu hình Teams Webhook."
+      details:
+        "Người dùng không có quyền Admin cố gắng cấu hình Teams Webhook.",
     });
     return createJsonResponse({
       status: "forbidden",
-      message: "Từ chối truy cập: Chỉ quản trị viên (Admin) mới có quyền cấu hình Webhook Teams."
+      message:
+        "Từ chối truy cập: Chỉ quản trị viên (Admin) mới có quyền cấu hình Webhook Teams.",
     });
   }
 
@@ -2658,11 +3293,14 @@ function handleSetTeamsWebhook(data) {
   if (!csrfResult.valid) {
     return createJsonResponse({
       status: "forbidden",
-      message: csrfResult.message
+      message: csrfResult.message,
     });
   }
 
-  PropertiesService.getScriptProperties().setProperty("TEAMS_WEBHOOK_URL", webhookUrl);
+  PropertiesService.getScriptProperties().setProperty(
+    "TEAMS_WEBHOOK_URL",
+    webhookUrl,
+  );
 
   recordAuditLog(ss, {
     userEmail: user.teamsEmail || user.personalEmail,
@@ -2670,12 +3308,12 @@ function handleSetTeamsWebhook(data) {
     action: "CHANGE_WEBHOOK",
     targetResource: "ScriptProperties.TEAMS_WEBHOOK_URL",
     status: "SUCCESS",
-    details: "Cập nhật Microsoft Teams Webhook URL thành công"
+    details: "Cập nhật Microsoft Teams Webhook URL thành công",
   });
 
   return createJsonResponse({
     status: "success",
-    message: "Đã lưu Microsoft Teams Webhook URL thành công!"
+    message: "Đã lưu Microsoft Teams Webhook URL thành công!",
   });
 }
 
@@ -2688,7 +3326,8 @@ function sendOtpToTeams(webhookUrl, teamsEmail, otp) {
       success: false,
       statusCode: 0,
       responseBody: "",
-      error: "Chưa cấu hình TEAMS_WEBHOOK_URL trong Google Apps Script ScriptProperties."
+      error:
+        "Chưa cấu hình TEAMS_WEBHOOK_URL trong Google Apps Script ScriptProperties.",
     };
   }
 
@@ -2709,43 +3348,46 @@ function sendOtpToTeams(webhookUrl, teamsEmail, otp) {
               size: "Medium",
               weight: "Bolder",
               color: "Accent",
-              text: "🔐 UX PORTAL - MÃ XÁC THỰC OTP"
+              text: "🔐 UX PORTAL - MÃ XÁC THỰC OTP",
             },
             {
               type: "TextBlock",
-              text: "Xin chào **" + (teamsEmail || "Bạn") + "**,\n\nMã xác thực 6 chữ số để đăng nhập hệ thống của bạn là:",
-              wrap: true
+              text:
+                "Xin chào **" +
+                (teamsEmail || "Bạn") +
+                "**,\n\nMã xác thực 6 chữ số để đăng nhập hệ thống của bạn là:",
+              wrap: true,
             },
             {
               type: "TextBlock",
               size: "ExtraLarge",
               weight: "Bolder",
               color: "Good",
-              text: "👉 " + otp + " 👈"
+              text: "👉 " + otp + " 👈",
             },
             {
               type: "TextBlock",
               size: "Small",
               isSubtle: true,
               text: "⏱️ Mã OTP có hiệu lực trong 3 phút. Tuyệt đối không chia sẻ mã này cho người khác.",
-              wrap: true
-            }
-          ]
-        }
-      }
+              wrap: true,
+            },
+          ],
+        },
+      },
     ],
     // Dữ liệu thô kèm theo cho Power Automate Flow
     teamsEmail: String(teamsEmail || "").trim(),
     otp: String(otp || "").trim(),
     message: "Mã xác thực OTP của bạn là: " + otp,
-    timestamp: new Date().toISOString()
+    timestamp: new Date().toISOString(),
   };
 
   const options = {
     method: "POST",
     contentType: "application/json",
     payload: JSON.stringify(payload),
-    muteHttpExceptions: true
+    muteHttpExceptions: true,
   };
 
   try {
@@ -2757,14 +3399,14 @@ function sendOtpToTeams(webhookUrl, teamsEmail, otp) {
       success: isSuccess,
       statusCode: statusCode,
       responseBody: responseBody,
-      error: isSuccess ? null : "HTTP " + statusCode + ": " + responseBody
+      error: isSuccess ? null : "HTTP " + statusCode + ": " + responseBody,
     };
   } catch (err) {
     return {
       success: false,
       statusCode: 500,
       responseBody: "",
-      error: err.toString()
+      error: err.toString(),
     };
   }
 }
@@ -2773,9 +3415,12 @@ function sendOtpToTeams(webhookUrl, teamsEmail, otp) {
  * Hàm Test độc lập trực tiếp từ Sheet Menu
  */
 function testTeamsOtp() {
-  const webhookUrl = PropertiesService.getScriptProperties().getProperty("TEAMS_WEBHOOK_URL");
+  const webhookUrl =
+    PropertiesService.getScriptProperties().getProperty("TEAMS_WEBHOOK_URL");
   if (!webhookUrl || !webhookUrl.trim()) {
-    SpreadsheetApp.getUi().alert("❌ Lỗi: Chưa cấu hình TEAMS_WEBHOOK_URL trong Script Properties.\n\nHãy vào Tiện ích UX Portal -> Cấu hình Teams Webhook URL để dán Webhook URL.");
+    SpreadsheetApp.getUi().alert(
+      "❌ Lỗi: Chưa cấu hình TEAMS_WEBHOOK_URL trong Script Properties.\n\nHãy vào Tiện ích UX Portal -> Cấu hình Teams Webhook URL để dán Webhook URL.",
+    );
     return;
   }
 
@@ -2793,9 +3438,18 @@ function testTeamsOtp() {
   const result = sendOtpToTeams(webhookUrl, testEmail, testOtp);
 
   if (result.success) {
-    SpreadsheetApp.getUi().alert("✅ Gửi Teams OTP Thành Công!\n\nEmail: " + testEmail + "\nOTP: " + testOtp + "\nHTTP: " + result.statusCode);
+    SpreadsheetApp.getUi().alert(
+      "✅ Gửi Teams OTP Thành Công!\n\nEmail: " +
+        testEmail +
+        "\nOTP: " +
+        testOtp +
+        "\nHTTP: " +
+        result.statusCode,
+    );
   } else {
-    SpreadsheetApp.getUi().alert("❌ Gửi Teams OTP Thất Bại!\n\nLỗi: " + result.error);
+    SpreadsheetApp.getUi().alert(
+      "❌ Gửi Teams OTP Thất Bại!\n\nLỗi: " + result.error,
+    );
   }
 }
 
@@ -2803,7 +3457,9 @@ function testTeamsOtp() {
  * Tra cứu người dùng thông minh (RAW_SETTINGS -> USERS -> DEFAULT_INITIAL_USERS)
  */
 function findUserRowByPersonalEmail(userSheet, email) {
-  const targetEmail = String(email || "").trim().toLowerCase();
+  const targetEmail = String(email || "")
+    .trim()
+    .toLowerCase();
   if (!targetEmail) return null;
 
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -2811,17 +3467,32 @@ function findUserRowByPersonalEmail(userSheet, email) {
   // 1. Ưu tiên đọc trực tiếp từ sheet USERS (Nơi Admin trực tiếp quản lý phân quyền và nhân sự)
   if (userSheet && userSheet.getLastRow() > 1) {
     const lastCol = Math.max(14, userSheet.getLastColumn());
-    const data = userSheet.getRange(2, 1, userSheet.getLastRow() - 1, lastCol).getValues();
+    const data = userSheet
+      .getRange(2, 1, userSheet.getLastRow() - 1, lastCol)
+      .getValues();
     for (let i = 0; i < data.length; i++) {
-      const pEmail = String(data[i][2] || "").trim().toLowerCase();
-      const tEmail = String(data[i][3] || "").trim().toLowerCase();
-      if (pEmail === targetEmail || tEmail === targetEmail || (tEmail && targetEmail.includes(tEmail.split("@")[0]))) {
+      const pEmail = String(data[i][2] || "")
+        .trim()
+        .toLowerCase();
+      const tEmail = String(data[i][3] || "")
+        .trim()
+        .toLowerCase();
+      if (
+        pEmail === targetEmail ||
+        tEmail === targetEmail ||
+        (tEmail && targetEmail.includes(tEmail.split("@")[0]))
+      ) {
         var rawRole = String(data[i][5] || "Designer").trim();
         var role = "Designer";
         if (rawRole.toLowerCase().indexOf("admin") !== -1) role = "Admin";
-        else if (rawRole.toLowerCase().indexOf("owner") !== -1) role = "Design Owner";
+        else if (rawRole.toLowerCase().indexOf("owner") !== -1)
+          role = "Design Owner";
         else if (rawRole.toLowerCase().indexOf("po") !== -1) role = "PO";
-        else if (rawRole.toLowerCase().indexOf("biz") !== -1 || rawRole.toLowerCase().indexOf("business") !== -1) role = "Business";
+        else if (
+          rawRole.toLowerCase().indexOf("biz") !== -1 ||
+          rawRole.toLowerCase().indexOf("business") !== -1
+        )
+          role = "Business";
         else role = "Designer";
 
         return {
@@ -2839,7 +3510,7 @@ function findUserRowByPersonalEmail(userSheet, email) {
           sessionExpiresAt: data[i][10],
           notes: data[i][11],
           sessionPolicy: String(data[i][12] || "").trim(),
-          lastActiveAt: data[i][13] || ""
+          lastActiveAt: data[i][13] || "",
         };
       }
     }
@@ -2849,17 +3520,30 @@ function findUserRowByPersonalEmail(userSheet, email) {
   try {
     const rawSettings = ss.getSheetByName(SHEET_RAW_SETTINGS);
     if (rawSettings && rawSettings.getLastRow() > 1) {
-      const dataRows = rawSettings.getRange(2, 1, rawSettings.getLastRow() - 1, 2).getValues();
+      const dataRows = rawSettings
+        .getRange(2, 1, rawSettings.getLastRow() - 1, 2)
+        .getValues();
       for (let i = 0; i < dataRows.length; i++) {
         if (dataRows[i][0] === "USERS_LIST" && dataRows[i][1]) {
           const users = JSON.parse(dataRows[i][1]);
           for (let u = 0; u < users.length; u++) {
-            const pEmail = String(users[u].personalEmail || "").trim().toLowerCase();
-            const tEmail = String(users[u].teamsEmail || "").trim().toLowerCase();
-            if (pEmail === targetEmail || tEmail === targetEmail || (tEmail && targetEmail.includes(tEmail.split("@")[0]))) {
+            const pEmail = String(users[u].personalEmail || "")
+              .trim()
+              .toLowerCase();
+            const tEmail = String(users[u].teamsEmail || "")
+              .trim()
+              .toLowerCase();
+            if (
+              pEmail === targetEmail ||
+              tEmail === targetEmail ||
+              (tEmail && targetEmail.includes(tEmail.split("@")[0]))
+            ) {
               return {
                 rowIndex: 2,
-                displayName: users[u].name || users[u].displayName || users[u].teamsEmail.split("@")[0],
+                displayName:
+                  users[u].name ||
+                  users[u].displayName ||
+                  users[u].teamsEmail.split("@")[0],
                 avatarUrl: users[u].avatarUrl || "",
                 personalEmail: users[u].personalEmail || users[u].teamsEmail,
                 teamsEmail: users[u].teamsEmail,
@@ -2871,8 +3555,10 @@ function findUserRowByPersonalEmail(userSheet, email) {
                 sessionToken: "",
                 sessionExpiresAt: "",
                 notes: "From RAW_SETTINGS",
-                sessionPolicy: String(users[u].sessionPolicy || users[u].session_policy || "").trim(),
-                lastActiveAt: ""
+                sessionPolicy: String(
+                  users[u].sessionPolicy || users[u].session_policy || "",
+                ).trim(),
+                lastActiveAt: "",
               };
             }
           }
@@ -2884,9 +3570,17 @@ function findUserRowByPersonalEmail(userSheet, email) {
   // 3. Dự phòng từ danh sách mặc định DEFAULT_INITIAL_USERS
   for (let d = 0; d < DEFAULT_INITIAL_USERS.length; d++) {
     const def = DEFAULT_INITIAL_USERS[d];
-    const defP = String(def.personalEmail || "").trim().toLowerCase();
-    const defT = String(def.teamsEmail || "").trim().toLowerCase();
-    if (defP === targetEmail || defT === targetEmail || (defT && targetEmail.includes(defT.split("@")[0]))) {
+    const defP = String(def.personalEmail || "")
+      .trim()
+      .toLowerCase();
+    const defT = String(def.teamsEmail || "")
+      .trim()
+      .toLowerCase();
+    if (
+      defP === targetEmail ||
+      defT === targetEmail ||
+      (defT && targetEmail.includes(defT.split("@")[0]))
+    ) {
       return {
         rowIndex: 2,
         displayName: def.displayName,
@@ -2902,7 +3596,7 @@ function findUserRowByPersonalEmail(userSheet, email) {
         sessionExpiresAt: "",
         notes: "From DEFAULT_INITIAL_USERS",
         sessionPolicy: String(def.sessionPolicy || "").trim(),
-        lastActiveAt: ""
+        lastActiveAt: "",
       };
     }
   }
@@ -2929,11 +3623,19 @@ function findUserBySessionToken(ss, sessionToken) {
     if (cached) {
       const parsed = JSON.parse(cached);
       if (parsed.sessionPolicy === "sliding_24h") {
-        const lastActive = parsed.lastActiveAt || (parsed.expiresAt ? parsed.expiresAt - INACTIVITY_LIMIT_24H_MS : nowMs);
+        const lastActive =
+          parsed.lastActiveAt ||
+          (parsed.expiresAt
+            ? parsed.expiresAt - INACTIVITY_LIMIT_24H_MS
+            : nowMs);
         // Kiểm tra bất thường đồng hồ nằm sâu trong tương lai
         if (lastActive > nowMs + SKEW_THRESHOLD_MS) {
           cache.remove("session_" + sessionToken);
-          clearUserSessionInSheet(ss, sessionToken, "Phát hiện sai lệch đồng hồ bất thường");
+          clearUserSessionInSheet(
+            ss,
+            sessionToken,
+            "Phát hiện sai lệch đồng hồ bất thường",
+          );
           return null;
         }
         if (nowMs - lastActive <= INACTIVITY_LIMIT_24H_MS) {
@@ -2947,7 +3649,11 @@ function findUserBySessionToken(ss, sessionToken) {
         } else {
           // Đã vắng mặt quá 24h -> Xóa cache và xóa trên sheet
           cache.remove("session_" + sessionToken);
-          clearUserSessionInSheet(ss, sessionToken, "Phiên trượt 24h đã hết hạn");
+          clearUserSessionInSheet(
+            ss,
+            sessionToken,
+            "Phiên trượt 3 ngày đã hết hạn",
+          );
           return null;
         }
       } else {
@@ -2956,7 +3662,11 @@ function findUserBySessionToken(ss, sessionToken) {
           return parsed;
         } else {
           cache.remove("session_" + sessionToken);
-          clearUserSessionInSheet(ss, sessionToken, "Phiên cố định 8h đã hết hạn");
+          clearUserSessionInSheet(
+            ss,
+            sessionToken,
+            "Phiên cố định 8h đã hết hạn",
+          );
           return null;
         }
       }
@@ -2969,7 +3679,9 @@ function findUserBySessionToken(ss, sessionToken) {
     const userSheet = getOrInitUsersSheet(ss);
     const lastRow = userSheet.getLastRow();
     if (lastRow > 1) {
-      const tokenColData = userSheet.getRange(2, 10, lastRow - 1, 1).getValues();
+      const tokenColData = userSheet
+        .getRange(2, 10, lastRow - 1, 1)
+        .getValues();
       for (let i = 0; i < tokenColData.length; i++) {
         const tokenInSheet = String(tokenColData[i][0] || "").trim();
         if (tokenInSheet === sessionToken) {
@@ -2979,18 +3691,29 @@ function findUserBySessionToken(ss, sessionToken) {
           var rawRole = String(rowData[5] || "Designer").trim();
           var role = "Designer";
           if (rawRole.toLowerCase().indexOf("admin") !== -1) role = "Admin";
-          else if (rawRole.toLowerCase().indexOf("owner") !== -1) role = "Design Owner";
+          else if (rawRole.toLowerCase().indexOf("owner") !== -1)
+            role = "Design Owner";
           else if (rawRole.toLowerCase().indexOf("po") !== -1) role = "PO";
-          else if (rawRole.toLowerCase().indexOf("biz") !== -1 || rawRole.toLowerCase().indexOf("business") !== -1) role = "Business";
+          else if (
+            rawRole.toLowerCase().indexOf("biz") !== -1 ||
+            rawRole.toLowerCase().indexOf("business") !== -1
+          )
+            role = "Business";
           else role = rawRole;
 
           const pEmail = String(rowData[2] || "").trim();
           const tEmail = String(rowData[3] || "").trim();
 
           // Xác định chính sách phiên: Cột 13 -> fallback vai trò
-          var sessionPolicy = String(rowData[12] || "").trim().toLowerCase();
+          var sessionPolicy = String(rowData[12] || "")
+            .trim()
+            .toLowerCase();
           if (sessionPolicy !== "fixed_8h" && sessionPolicy !== "sliding_24h") {
-            sessionPolicy = resolveUserSessionPolicy(ss, pEmail || tEmail, role);
+            sessionPolicy = resolveUserSessionPolicy(
+              ss,
+              pEmail || tEmail,
+              role,
+            );
           }
 
           if (sessionPolicy === "sliding_24h") {
@@ -3008,7 +3731,16 @@ function findUserBySessionToken(ss, sessionToken) {
             if (lastActiveMs > nowMs + SKEW_THRESHOLD_MS) {
               userSheet.getRange(rowIndex, 10).setValue("");
               userSheet.getRange(rowIndex, 11).setValue("");
-              userSheet.getRange(rowIndex, 12).setValue("Phiên bị hủy do lệch đồng hồ bất thường lúc " + Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "HH:mm:ss dd/MM"));
+              userSheet
+                .getRange(rowIndex, 12)
+                .setValue(
+                  "Phiên bị hủy do lệch đồng hồ bất thường lúc " +
+                    Utilities.formatDate(
+                      now,
+                      "Asia/Ho_Chi_Minh",
+                      "HH:mm:ss dd/MM",
+                    ),
+                );
               userSheet.getRange(rowIndex, 14).setValue("");
               return null;
             }
@@ -3016,7 +3748,11 @@ function findUserBySessionToken(ss, sessionToken) {
             // Kiểm tra thời hạn 24 giờ vắng mặt
             if (nowMs - lastActiveMs <= INACTIVITY_LIMIT_24H_MS) {
               // Phiên hợp lệ! Cập nhật mốc hoạt động mới lên Sheet USERS (Cột 14)
-              const nowStr = Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "dd/MM/yyyy HH:mm:ss");
+              const nowStr = Utilities.formatDate(
+                now,
+                "Asia/Ho_Chi_Minh",
+                "dd/MM/yyyy HH:mm:ss",
+              );
               userSheet.getRange(rowIndex, 14).setValue(nowStr);
 
               const freshUser = {
@@ -3027,12 +3763,16 @@ function findUserBySessionToken(ss, sessionToken) {
                 role: role,
                 sessionPolicy: "sliding_24h",
                 lastActiveAt: nowMs,
-                expiresAt: nowMs + INACTIVITY_LIMIT_24H_MS
+                expiresAt: nowMs + INACTIVITY_LIMIT_24H_MS,
               };
 
               // Khôi phục nạp lại RAM Cache (TTL tối đa 21,600s = 6h)
               try {
-                cache.put("session_" + sessionToken, JSON.stringify(freshUser), 21600);
+                cache.put(
+                  "session_" + sessionToken,
+                  JSON.stringify(freshUser),
+                  21600,
+                );
               } catch (ce) {}
 
               return freshUser;
@@ -3040,7 +3780,16 @@ function findUserBySessionToken(ss, sessionToken) {
               // Đã vắng mặt quá 24h -> Xóa token phiên trên sheet USERS
               userSheet.getRange(rowIndex, 10).setValue("");
               userSheet.getRange(rowIndex, 11).setValue("");
-              userSheet.getRange(rowIndex, 12).setValue("Phiên trượt 24h đã hết hạn lúc " + Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "HH:mm:ss dd/MM"));
+              userSheet
+                .getRange(rowIndex, 12)
+                .setValue(
+                  "Phiên trượt 3 ngày đã hết hạn lúc " +
+                    Utilities.formatDate(
+                      now,
+                      "Asia/Ho_Chi_Minh",
+                      "HH:mm:ss dd/MM",
+                    ),
+                );
               userSheet.getRange(rowIndex, 14).setValue("");
               return null;
             }
@@ -3057,18 +3806,34 @@ function findUserBySessionToken(ss, sessionToken) {
                 teamsEmail: tEmail,
                 role: role,
                 sessionPolicy: "fixed_8h",
-                expiresAt: expMs
+                expiresAt: expMs,
               };
-              const remSec = Math.min(21600, Math.max(60, Math.floor((expMs - nowMs) / 1000)));
+              const remSec = Math.min(
+                21600,
+                Math.max(60, Math.floor((expMs - nowMs) / 1000)),
+              );
               try {
-                cache.put("session_" + sessionToken, JSON.stringify(freshUser), remSec);
+                cache.put(
+                  "session_" + sessionToken,
+                  JSON.stringify(freshUser),
+                  remSec,
+                );
               } catch (ce) {}
               return freshUser;
             } else {
               // Đã quá 8 tiếng -> Xóa token phiên trên sheet USERS
               userSheet.getRange(rowIndex, 10).setValue("");
               userSheet.getRange(rowIndex, 11).setValue("");
-              userSheet.getRange(rowIndex, 12).setValue("Phiên cố định 8h đã hết hạn lúc " + Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "HH:mm:ss dd/MM"));
+              userSheet
+                .getRange(rowIndex, 12)
+                .setValue(
+                  "Phiên cố định 8h đã hết hạn lúc " +
+                    Utilities.formatDate(
+                      now,
+                      "Asia/Ho_Chi_Minh",
+                      "HH:mm:ss dd/MM",
+                    ),
+                );
               userSheet.getRange(rowIndex, 14).setValue("");
               return null;
             }
@@ -3093,7 +3858,11 @@ function findUserBySessionToken(ss, sessionToken) {
  */
 function sanitizeFormulaCell(val) {
   if (typeof val === "string" && val.length > 0) {
-    if (/^[=+\-@\t\r]/.test(val) || /^[=+\-@]/.test(val.trim()) || /^\s*[\t\r]/.test(val)) {
+    if (
+      /^[=+\-@\t\r]/.test(val) ||
+      /^[=+\-@]/.test(val.trim()) ||
+      /^\s*[\t\r]/.test(val)
+    ) {
       return "'" + val;
     }
   }
@@ -3108,14 +3877,14 @@ function validateCsrfToken(data, user) {
   if (!token) {
     return {
       valid: false,
-      message: "Yêu cầu bị từ chối: Thiếu CSRF token hợp lệ."
+      message: "Yêu cầu bị từ chối: Thiếu CSRF token hợp lệ.",
     };
   }
   // Yêu cầu tiền tố CSRF_ và độ dài tối thiểu 16 ký tự
   if (!token.startsWith("CSRF_") || token.length < 16) {
     return {
       valid: false,
-      message: "Yêu cầu bị từ chối: CSRF token không đúng định dạng bảo mật."
+      message: "Yêu cầu bị từ chối: CSRF token không đúng định dạng bảo mật.",
     };
   }
   return { valid: true };
@@ -3136,10 +3905,11 @@ function getOrInitAuditLogsSheet(ss) {
       "Target_Resource",
       "IP_Address",
       "Status",
-      "Details"
+      "Details",
     ];
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
-    sheet.getRange(1, 1, 1, headers.length)
+    sheet
+      .getRange(1, 1, 1, headers.length)
       .setBackground("#1B3A6B")
       .setFontColor("#FFFFFF")
       .setFontWeight("bold")
@@ -3157,17 +3927,24 @@ function recordAuditLog(ss, logEntry) {
     if (!ss) ss = SpreadsheetApp.getActiveSpreadsheet();
     const logSheet = getOrInitAuditLogsSheet(ss);
     const now = new Date();
-    const formattedDate = Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "dd/MM/yyyy HH:mm:ss");
+    const formattedDate = Utilities.formatDate(
+      now,
+      "Asia/Ho_Chi_Minh",
+      "dd/MM/yyyy HH:mm:ss",
+    );
 
     logSheet.appendRow([
       formattedDate,
-      logEntry.userEmail || logEntry.personalEmail || logEntry.teamsEmail || "-",
+      logEntry.userEmail ||
+        logEntry.personalEmail ||
+        logEntry.teamsEmail ||
+        "-",
       logEntry.role || "-",
       logEntry.action || "UNKNOWN",
       logEntry.targetResource || logEntry.target || "-",
       logEntry.ipAddress || logEntry.ip || "Corporate Egress NAT",
       logEntry.status || "SUCCESS",
-      logEntry.details || "-"
+      logEntry.details || "-",
     ]);
 
     // Tự động cắt tỉa (prune) nếu vượt quá 10,000 dòng (giữ header và 10,000 dòng mới nhất)
@@ -3189,7 +3966,8 @@ function recordAuditLog(ss, logEntry) {
  */
 function sendSystemHealthAlertToTeams(errorMsg, context) {
   try {
-    const webhookUrl = PropertiesService.getScriptProperties().getProperty("TEAMS_WEBHOOK_URL");
+    const webhookUrl =
+      PropertiesService.getScriptProperties().getProperty("TEAMS_WEBHOOK_URL");
     if (!webhookUrl || !webhookUrl.trim()) {
       Logger.log("[HEALTH ALERT] Chưa cấu hình TEAMS_WEBHOOK_URL: " + errorMsg);
       return false;
@@ -3211,33 +3989,48 @@ function sendSystemHealthAlertToTeams(errorMsg, context) {
                 text: "🚨 CẢNH BÁO SỰ CỐ HỆ THỐNG UX PORTAL",
                 weight: "Bolder",
                 size: "Large",
-                color: "Attention"
+                color: "Attention",
               },
               {
                 type: "FactSet",
                 facts: [
-                  { title: "Khu vực sự cố:", value: String(context || "Hệ thống Google Apps Script Backend") },
-                  { title: "Thời gian:", value: Utilities.formatDate(new Date(), "Asia/Ho_Chi_Minh", "dd/MM/yyyy HH:mm:ss") },
-                  { title: "Chi tiết lỗi:", value: String(errorMsg || "Không xác định") }
-                ]
+                  {
+                    title: "Khu vực sự cố:",
+                    value: String(
+                      context || "Hệ thống Google Apps Script Backend",
+                    ),
+                  },
+                  {
+                    title: "Thời gian:",
+                    value: Utilities.formatDate(
+                      new Date(),
+                      "Asia/Ho_Chi_Minh",
+                      "dd/MM/yyyy HH:mm:ss",
+                    ),
+                  },
+                  {
+                    title: "Chi tiết lỗi:",
+                    value: String(errorMsg || "Không xác định"),
+                  },
+                ],
               },
               {
                 type: "TextBlock",
                 text: "⚠️ Vui lòng kiểm tra nhật ký Apps Script hoặc liên hệ Quản trị viên hệ thống để xử lý kịp thời.",
                 isSubtle: true,
-                wrap: true
-              }
-            ]
-          }
-        }
-      ]
+                wrap: true,
+              },
+            ],
+          },
+        },
+      ],
     };
 
     const options = {
       method: "post",
       contentType: "application/json",
       payload: JSON.stringify(payload),
-      muteHttpExceptions: true
+      muteHttpExceptions: true,
     };
 
     UrlFetchApp.fetch(webhookUrl, options);
@@ -3257,22 +4050,31 @@ function autoBackupSpreadsheetToDrive() {
   const folderName = "UX_Portal_Automated_Backups";
   try {
     let folders = DriveApp.getFoldersByName(folderName);
-    let backupFolder = folders.hasNext() ? folders.next() : DriveApp.createFolder(folderName);
+    let backupFolder = folders.hasNext()
+      ? folders.next()
+      : DriveApp.createFolder(folderName);
 
     const now = new Date();
-    const timestampStr = Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "yyyyMMdd_HHmmss");
+    const timestampStr = Utilities.formatDate(
+      now,
+      "Asia/Ho_Chi_Minh",
+      "yyyyMMdd_HHmmss",
+    );
     const backupName = "UX_Portal_Backup_" + timestampStr;
 
     const ssFile = DriveApp.getFileById(ss.getId());
     const backupFile = ssFile.makeCopy(backupName, backupFolder);
 
     // Xóa các file sao lưu cũ hơn 30 ngày (Retention 30 days)
-    const thirtyDaysAgoMs = now.getTime() - (30 * 24 * 60 * 60 * 1000);
+    const thirtyDaysAgoMs = now.getTime() - 30 * 24 * 60 * 60 * 1000;
     const files = backupFolder.getFiles();
     let prunedCount = 0;
     while (files.hasNext()) {
       const file = files.next();
-      if (file.getName().startsWith("UX_Portal_Backup_") && file.getDateCreated().getTime() < thirtyDaysAgoMs) {
+      if (
+        file.getName().startsWith("UX_Portal_Backup_") &&
+        file.getDateCreated().getTime() < thirtyDaysAgoMs
+      ) {
         file.setTrashed(true);
         prunedCount++;
       }
@@ -3284,17 +4086,23 @@ function autoBackupSpreadsheetToDrive() {
       action: "AUTO_BACKUP",
       targetResource: backupFile.getId(),
       status: "SUCCESS",
-      details: "Sao lưu tự động thành công: " + backupName + " (Đã dọn dẹp " + prunedCount + " bản sao lưu cũ > 30 ngày)"
+      details:
+        "Sao lưu tự động thành công: " +
+        backupName +
+        " (Đã dọn dẹp " +
+        prunedCount +
+        " bản sao lưu cũ > 30 ngày)",
     });
 
     return {
       success: true,
       backupFileId: backupFile.getId(),
       backupName: backupName,
-      prunedCount: prunedCount
+      prunedCount: prunedCount,
     };
   } catch (err) {
-    const errorMsg = "Lỗi sao lưu Google Spreadsheet sang Drive: " + err.toString();
+    const errorMsg =
+      "Lỗi sao lưu Google Spreadsheet sang Drive: " + err.toString();
     Logger.log(errorMsg);
     sendSystemHealthAlertToTeams(errorMsg, "autoBackupSpreadsheetToDrive");
     recordAuditLog(ss, {
@@ -3303,7 +4111,7 @@ function autoBackupSpreadsheetToDrive() {
       action: "AUTO_BACKUP",
       targetResource: ss.getId(),
       status: "FAILED",
-      details: errorMsg
+      details: errorMsg,
     });
     return { success: false, error: err.toString() };
   }
@@ -3318,7 +4126,11 @@ function manualBackupSpreadsheet() {
     try {
       const ui = SpreadsheetApp.getUi();
       if (res.success) {
-        ui.alert("✅ Sao lưu thành công!\nTên bản sao: " + res.backupName + "\nThư mục: UX_Portal_Automated_Backups");
+        ui.alert(
+          "✅ Sao lưu thành công!\nTên bản sao: " +
+            res.backupName +
+            "\nThư mục: UX_Portal_Automated_Backups",
+        );
       } else {
         ui.alert("❌ Sao lưu thất bại: " + res.error);
       }
@@ -3348,7 +4160,9 @@ function setupDailyBackupTrigger() {
 
   if (typeof SpreadsheetApp.getUi === "function") {
     try {
-      SpreadsheetApp.getUi().alert("✅ Đã thiết lập trigger sao lưu tự động hàng ngày lúc 01:00 AM vào thư mục Drive 'UX_Portal_Automated_Backups'!");
+      SpreadsheetApp.getUi().alert(
+        "✅ Đã thiết lập trigger sao lưu tự động hàng ngày lúc 01:00 AM vào thư mục Drive 'UX_Portal_Automated_Backups'!",
+      );
     } catch (e) {}
   }
 }
@@ -3360,7 +4174,11 @@ function logActionToSheet(ss, logData) {
   try {
     const logSheet = getOrInitLogsSheet(ss);
     const now = new Date();
-    const formattedDate = Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "dd/MM/yyyy HH:mm:ss");
+    const formattedDate = Utilities.formatDate(
+      now,
+      "Asia/Ho_Chi_Minh",
+      "dd/MM/yyyy HH:mm:ss",
+    );
 
     logSheet.appendRow([
       formattedDate,
@@ -3368,7 +4186,7 @@ function logActionToSheet(ss, logData) {
       logData.teamsEmail || "-",
       logData.action || "UNKNOWN",
       logData.details || "-",
-      logData.status || "INFO"
+      logData.status || "INFO",
     ]);
 
     // Ghi đồng bộ sang AuditLogs chuẩn bảo mật
@@ -3378,7 +4196,7 @@ function logActionToSheet(ss, logData) {
       action: logData.action || "UNKNOWN",
       targetResource: logData.target || logData.targetResource || "-",
       status: logData.status || "INFO",
-      details: logData.details || "-"
+      details: logData.details || "-",
     });
   } catch (err) {
     Logger.log("Lỗi ghi LOGS: " + err);
@@ -3406,18 +4224,49 @@ function getOrInitUsersSheet(ss) {
       "Session Expires At",
       "Ghi chú / Cập nhật gần nhất",
       "Session Policy (inherit/fixed_8h/sliding_24h)",
-      "Last Active At (Mốc hoạt động gần nhất)"
+      "Last Active At (Mốc hoạt động gần nhất)",
     ];
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
-    sheet.getRange(1, 1, 1, headers.length)
+    sheet
+      .getRange(1, 1, 1, headers.length)
       .setBackground("#1B3A6B")
       .setFontColor("#FFFFFF")
       .setFontWeight("bold")
       .setHorizontalAlignment("center");
     sheet.setFrozenRows(1);
 
-    sheet.appendRow(["Admin MB UX", "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150", "admin@gmail.com", "admin@mbbank.com.vn", "Active", "Admin", "", "", 0, "", "", "Tài khoản Quản trị", "fixed_8h", ""]);
-    sheet.appendRow(["Trần Mai Lan", "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150", "lan.po@gmail.com", "lan.po@mbbank.com.vn", "Active", "PO", "", "", 0, "", "", "Product Owner", "sliding_24h", ""]);
+    sheet.appendRow([
+      "Admin MB UX",
+      "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150",
+      "admin@gmail.com",
+      "admin@mbbank.com.vn",
+      "Active",
+      "Admin",
+      "",
+      "",
+      0,
+      "",
+      "",
+      "Tài khoản Quản trị",
+      "fixed_8h",
+      "",
+    ]);
+    sheet.appendRow([
+      "Trần Mai Lan",
+      "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150",
+      "lan.po@gmail.com",
+      "lan.po@mbbank.com.vn",
+      "Active",
+      "PO",
+      "",
+      "",
+      0,
+      "",
+      "",
+      "Product Owner",
+      "sliding_24h",
+      "",
+    ]);
 
     sheet.setColumnWidth(1, 180);
     sheet.setColumnWidth(2, 220);
@@ -3438,8 +4287,11 @@ function getOrInitUsersSheet(ss) {
     try {
       const lastCol = sheet.getLastColumn();
       if (lastCol < 13) {
-        sheet.getRange(1, 13).setValue("Session Policy (inherit/fixed_8h/sliding_24h)");
-        sheet.getRange(1, 13)
+        sheet
+          .getRange(1, 13)
+          .setValue("Session Policy (inherit/fixed_8h/sliding_24h)");
+        sheet
+          .getRange(1, 13)
           .setBackground("#1B3A6B")
           .setFontColor("#FFFFFF")
           .setFontWeight("bold")
@@ -3447,8 +4299,11 @@ function getOrInitUsersSheet(ss) {
         sheet.setColumnWidth(13, 190);
       }
       if (lastCol < 14) {
-        sheet.getRange(1, 14).setValue("Last Active At (Mốc hoạt động gần nhất)");
-        sheet.getRange(1, 14)
+        sheet
+          .getRange(1, 14)
+          .setValue("Last Active At (Mốc hoạt động gần nhất)");
+        sheet
+          .getRange(1, 14)
           .setBackground("#1B3A6B")
           .setFontColor("#FFFFFF")
           .setFontWeight("bold")
@@ -3476,10 +4331,11 @@ function getOrInitTaskUpdatesSheet(ss) {
       "Khâu UX (Phase)",
       "% Tiến độ",
       "Ghi chú / Note bàn giao chi tiết",
-      "Link Deliverables (Figma/Specs)"
+      "Link Deliverables (Figma/Specs)",
     ];
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
-    sheet.getRange(1, 1, 1, headers.length)
+    sheet
+      .getRange(1, 1, 1, headers.length)
       .setBackground("#1B3A6B")
       .setFontColor("#FFFFFF")
       .setFontWeight("bold")
@@ -3502,10 +4358,11 @@ function getOrInitLogsSheet(ss) {
       "Teams Email",
       "Hành động",
       "Chi tiết thao tác",
-      "Trạng thái"
+      "Trạng thái",
     ];
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
-    sheet.getRange(1, 1, 1, headers.length)
+    sheet
+      .getRange(1, 1, 1, headers.length)
       .setBackground("#1B3A6B")
       .setFontColor("#FFFFFF")
       .setFontWeight("bold")
@@ -3520,18 +4377,27 @@ function getOrInitLogsSheet(ss) {
  */
 function promptSetTeamsWebhook() {
   const ui = SpreadsheetApp.getUi();
-  const currentUrl = PropertiesService.getScriptProperties().getProperty("TEAMS_WEBHOOK_URL") || "";
+  const currentUrl =
+    PropertiesService.getScriptProperties().getProperty("TEAMS_WEBHOOK_URL") ||
+    "";
   const response = ui.prompt(
     "🔗 Cấu hình Teams Webhook URL",
-    "Nhập URL Webhook từ Microsoft Teams Workflow:\n(Hiện tại: " + (currentUrl ? currentUrl.slice(0, 45) + "..." : "Chưa cấu hình") + ")",
-    ui.ButtonSet.OK_CANCEL
+    "Nhập URL Webhook từ Microsoft Teams Workflow:\n(Hiện tại: " +
+      (currentUrl ? currentUrl.slice(0, 45) + "..." : "Chưa cấu hình") +
+      ")",
+    ui.ButtonSet.OK_CANCEL,
   );
 
   if (response.getSelectedButton() === ui.Button.OK) {
     const newUrl = response.getResponseText().trim();
     if (newUrl) {
-      PropertiesService.getScriptProperties().setProperty("TEAMS_WEBHOOK_URL", newUrl);
-      ui.alert("✅ Đã lưu Microsoft Teams Webhook URL thành công vào ScriptProperties!");
+      PropertiesService.getScriptProperties().setProperty(
+        "TEAMS_WEBHOOK_URL",
+        newUrl,
+      );
+      ui.alert(
+        "✅ Đã lưu Microsoft Teams Webhook URL thành công vào ScriptProperties!",
+      );
     } else {
       ui.alert("⚠️ Bạn đã để trống URL.");
     }
@@ -3543,7 +4409,7 @@ function promptSetTeamsWebhook() {
  */
 function showHelpDialog() {
   const ui = SpreadsheetApp.getUi();
-  const msg = 
+  const msg =
     "🚀 HƯỚNG DẪN KIẾN TRÚC LƯU TRỮ 2 BẢNG JSON CORE (100 ĐIỂM):\n\n" +
     "1. [RAW_TASKS]: Lưu toàn bộ Task + Lịch sử Activity Logs (task_updates) dạng JSON nguyên khối.\n" +
     "2. [RAW_SETTINGS]: Lưu danh sách Users, Vai trò RBAC và cấu hình Selections Dropdown.\n" +
@@ -3566,7 +4432,9 @@ function getOrInitSelections() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const rawSheet = ss.getSheetByName(SHEET_RAW_SETTINGS);
   if (rawSheet && rawSheet.getLastRow() > 1) {
-    const rawData = rawSheet.getRange(2, 1, rawSheet.getLastRow() - 1, 2).getValues();
+    const rawData = rawSheet
+      .getRange(2, 1, rawSheet.getLastRow() - 1, 2)
+      .getValues();
     for (let i = 0; i < rawData.length; i++) {
       if (rawData[i][0] === "SELECTIONS_CONFIG" && rawData[i][1]) {
         try {
@@ -3579,19 +4447,27 @@ function getOrInitSelections() {
   let sheet = ss.getSheetByName(SHEET_SELECTIONS_NAME);
   if (!sheet) {
     sheet = ss.insertSheet(SHEET_SELECTIONS_NAME);
-    sheet.getRange("A1:D1").setValues([[
-      "Sản phẩm / Nền tảng (Products)",
-      "Loại yêu cầu (Request Types)",
-      "Output kỳ vọng (Expected Outputs)",
-      "Lý do thời hạn (Deadline Reasons)"
-    ]]);
-    sheet.getRange("A1:D1").setBackground("#1B3A6B").setFontColor("#FFFFFF").setFontWeight("bold");
+    sheet
+      .getRange("A1:D1")
+      .setValues([
+        [
+          "Sản phẩm / Nền tảng (Products)",
+          "Loại yêu cầu (Request Types)",
+          "Output kỳ vọng (Expected Outputs)",
+          "Lý do thời hạn (Deadline Reasons)",
+        ],
+      ]);
+    sheet
+      .getRange("A1:D1")
+      .setBackground("#1B3A6B")
+      .setFontColor("#FFFFFF")
+      .setFontWeight("bold");
 
     const maxRows = Math.max(
       DEFAULT_SELECTIONS.products.length,
       DEFAULT_SELECTIONS.request_types.length,
       DEFAULT_SELECTIONS.expected_outputs.length,
-      DEFAULT_SELECTIONS.deadline_reasons.length
+      DEFAULT_SELECTIONS.deadline_reasons.length,
     );
 
     const rows = [];
@@ -3600,7 +4476,7 @@ function getOrInitSelections() {
         DEFAULT_SELECTIONS.products[i] || "",
         DEFAULT_SELECTIONS.request_types[i] || "",
         DEFAULT_SELECTIONS.expected_outputs[i] || "",
-        DEFAULT_SELECTIONS.deadline_reasons[i] || ""
+        DEFAULT_SELECTIONS.deadline_reasons[i] || "",
       ]);
     }
     sheet.getRange(2, 1, rows.length, 4).setValues(rows);
@@ -3626,9 +4502,15 @@ function getOrInitSelections() {
 
   return {
     products: products.length ? products : DEFAULT_SELECTIONS.products,
-    request_types: request_types.length ? request_types : DEFAULT_SELECTIONS.request_types,
-    expected_outputs: expected_outputs.length ? expected_outputs : DEFAULT_SELECTIONS.expected_outputs,
-    deadline_reasons: deadline_reasons.length ? deadline_reasons : DEFAULT_SELECTIONS.deadline_reasons
+    request_types: request_types.length
+      ? request_types
+      : DEFAULT_SELECTIONS.request_types,
+    expected_outputs: expected_outputs.length
+      ? expected_outputs
+      : DEFAULT_SELECTIONS.expected_outputs,
+    deadline_reasons: deadline_reasons.length
+      ? deadline_reasons
+      : DEFAULT_SELECTIONS.deadline_reasons,
   };
 }
 
@@ -3651,12 +4533,19 @@ function getTargetDriveFolder(folderKeyOrName) {
       rootFolder = DriveApp.getFolderById(ROOT_DRIVE_FOLDER_ID);
     }
   } catch (err) {
-    console.warn("Không thể truy cập ROOT_DRIVE_FOLDER_ID (" + ROOT_DRIVE_FOLDER_ID + "): " + err.toString());
+    console.warn(
+      "Không thể truy cập ROOT_DRIVE_FOLDER_ID (" +
+        ROOT_DRIVE_FOLDER_ID +
+        "): " +
+        err.toString(),
+    );
   }
 
   // Chuẩn hóa tên thư mục theo bảng quy hoạch chuẩn
   let targetFolderName = "04_Task_Attachments";
-  const searchKey = String(folderKeyOrName || "").trim().toLowerCase();
+  const searchKey = String(folderKeyOrName || "")
+    .trim()
+    .toLowerCase();
 
   for (const key in DRIVE_FOLDER_TAXONOMY) {
     const item = DRIVE_FOLDER_TAXONOMY[key];
@@ -3664,7 +4553,7 @@ function getTargetDriveFolder(folderKeyOrName) {
       targetFolderName = item.folderName;
       break;
     }
-    const matchedAlias = item.aliases.some(function(alias) {
+    const matchedAlias = item.aliases.some(function (alias) {
       return alias.toLowerCase() === searchKey;
     });
     if (matchedAlias) {
@@ -3685,9 +4574,17 @@ function getTargetDriveFolder(folderKeyOrName) {
     }
     const createdFolder = rootFolder.createFolder(targetFolderName);
     try {
-      createdFolder.setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW);
+      createdFolder.setSharing(
+        DriveApp.Access.DOMAIN_WITH_LINK,
+        DriveApp.Permission.VIEW,
+      );
     } catch (e1) {
-      try { createdFolder.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e2) {}
+      try {
+        createdFolder.setSharing(
+          DriveApp.Access.ANYONE_WITH_LINK,
+          DriveApp.Permission.VIEW,
+        );
+      } catch (e2) {}
     }
     return createdFolder;
   }
@@ -3699,9 +4596,17 @@ function getTargetDriveFolder(folderKeyOrName) {
   }
   const fallbackFolder = DriveApp.createFolder(targetFolderName);
   try {
-    fallbackFolder.setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW);
+    fallbackFolder.setSharing(
+      DriveApp.Access.DOMAIN_WITH_LINK,
+      DriveApp.Permission.VIEW,
+    );
   } catch (e1) {
-    try { fallbackFolder.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e2) {}
+    try {
+      fallbackFolder.setSharing(
+        DriveApp.Access.ANYONE_WITH_LINK,
+        DriveApp.Permission.VIEW,
+      );
+    } catch (e2) {}
   }
   return fallbackFolder;
 }
@@ -3720,8 +4625,14 @@ function initDriveFolderStructure() {
       "==================================================================",
       "QUY HOẠCH HỆ THỐNG THƯ MỤC LƯU TRỮ - MB UX REQUEST PORTAL & AI COPILOT",
       "==================================================================",
-      "Thư mục gốc: https://drive.google.com/drive/folders/" + ROOT_DRIVE_FOLDER_ID,
-      "Thời gian quy hoạch: " + Utilities.formatDate(new Date(), "Asia/Ho_Chi_Minh", "dd/MM/yyyy HH:mm:ss"),
+      "Thư mục gốc: https://drive.google.com/drive/folders/" +
+        ROOT_DRIVE_FOLDER_ID,
+      "Thời gian quy hoạch: " +
+        Utilities.formatDate(
+          new Date(),
+          "Asia/Ho_Chi_Minh",
+          "dd/MM/yyyy HH:mm:ss",
+        ),
       "",
       "CẤU TRÚC THƯ MỤC ĐƯỢC PHÂN CHIA NHƯ SAU:",
       "├── 01_AI_Chat_History/",
@@ -3735,14 +4646,20 @@ function initDriveFolderStructure() {
       "└── 05_User_Avatars/",
       "    └── Ảnh đại diện cá nhân hóa của các thành viên trong đội ngũ UX Team (.jpg, .png, .webp)",
       "",
-      "Lưu ý: Tất cả các thao tác upload từ Web App đều được định tuyến tự động vào đúng các thư mục trên."
+      "Lưu ý: Tất cả các thao tác upload từ Web App đều được định tuyến tự động vào đúng các thư mục trên.",
     ].join("\n");
 
-    const existingReadme = rootFolder.getFilesByName("README_HUONG_DAN_LUU_TRU.txt");
+    const existingReadme = rootFolder.getFilesByName(
+      "README_HUONG_DAN_LUU_TRU.txt",
+    );
     if (existingReadme.hasNext()) {
       existingReadme.next().setContent(readmeContent);
     } else {
-      rootFolder.createFile("README_HUONG_DAN_LUU_TRU.txt", readmeContent, "text/plain");
+      rootFolder.createFile(
+        "README_HUONG_DAN_LUU_TRU.txt",
+        readmeContent,
+        "text/plain",
+      );
     }
 
     // Tạo và kiểm tra 5 thư mục con theo quy hoạch
@@ -3754,21 +4671,22 @@ function initDriveFolderStructure() {
         folderName: item.folderName,
         folderId: folder.getId(),
         folderUrl: folder.getUrl(),
-        description: item.description
+        description: item.description,
       });
     }
 
     return createJsonResponse({
       status: "success",
-      message: "Đã khởi tạo & quy hoạch hoàn tất hệ thống thư mục lưu trữ Google Drive!",
+      message:
+        "Đã khởi tạo & quy hoạch hoàn tất hệ thống thư mục lưu trữ Google Drive!",
       rootFolderId: ROOT_DRIVE_FOLDER_ID,
       rootFolderUrl: ROOT_DRIVE_FOLDER_URL,
-      subFolders: results
+      subFolders: results,
     });
   } catch (err) {
     return createJsonResponse({
       status: "error",
-      message: "Lỗi khởi tạo cây thư mục Google Drive: " + err.toString()
+      message: "Lỗi khởi tạo cây thư mục Google Drive: " + err.toString(),
     });
   }
 }
@@ -3779,41 +4697,99 @@ function initDriveFolderStructure() {
 function handleUploadFile(data) {
   try {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const user = findUserBySessionToken(ss, String(data.session_token || "").trim());
-    if (!user) return createJsonResponse({ status: "unauthorized", message: "Phiên đăng nhập không hợp lệ hoặc đã hết hạn." });
+    const user = findUserBySessionToken(
+      ss,
+      String(data.session_token || "").trim(),
+    );
+    if (!user)
+      return createJsonResponse({
+        status: "unauthorized",
+        message: "Phiên đăng nhập không hợp lệ hoặc đã hết hạn.",
+      });
     const csrfResult = validateCsrfToken(data, user);
-    if (!csrfResult.valid) return createJsonResponse({ status: "forbidden", message: csrfResult.message });
+    if (!csrfResult.valid)
+      return createJsonResponse({
+        status: "forbidden",
+        message: csrfResult.message,
+      });
 
     const base64Data = data.base64Data || data.base64;
-    const fileName = String(data.fileName || ("attachment_" + Utilities.formatDate(new Date(), "Asia/Ho_Chi_Minh", "yyyyMMdd_HHmmss")))
-      .replace(/[\\/:*?"<>|\u0000-\u001F]/g, "_").trim().slice(0, 180);
-    const mimeType = String(data.mimeType || "application/octet-stream").trim().toLowerCase();
+    const fileName = String(
+      data.fileName ||
+        "attachment_" +
+          Utilities.formatDate(
+            new Date(),
+            "Asia/Ho_Chi_Minh",
+            "yyyyMMdd_HHmmss",
+          ),
+    )
+      .replace(/[\\/:*?"<>|\u0000-\u001F]/g, "_")
+      .trim()
+      .slice(0, 180);
+    const mimeType = String(data.mimeType || "application/octet-stream")
+      .trim()
+      .toLowerCase();
     const folderName = data.folderName || "04_Task_Attachments";
 
     if (!base64Data) {
-      return createJsonResponse({ status: "error", message: "Thiếu dữ liệu tệp Base64 (base64Data)." });
+      return createJsonResponse({
+        status: "error",
+        message: "Thiếu dữ liệu tệp Base64 (base64Data).",
+      });
     }
-    const allowedFolders = ["02_AI_Documents_Artifacts", "03_Event_Photos_Media", "04_Task_Attachments"];
+    const allowedFolders = [
+      "02_AI_Documents_Artifacts",
+      "03_Event_Photos_Media",
+      "04_Task_Attachments",
+    ];
     if (allowedFolders.indexOf(String(folderName)) === -1) {
-      return createJsonResponse({ status: "forbidden", message: "Thư mục tải lên không hợp lệ." });
+      return createJsonResponse({
+        status: "forbidden",
+        message: "Thư mục tải lên không hợp lệ.",
+      });
     }
 
     // 1. Kiểm tra kích thước payload (giới hạn tối đa 35MB base64 ~ 25MB file gốc)
     if (base64Data.length > 35 * 1024 * 1024) {
       return createJsonResponse({
         status: "error",
-        message: "Kích thước tệp vượt quá giới hạn tối đa cho phép (25MB)."
+        message: "Kích thước tệp vượt quá giới hạn tối đa cho phép (25MB).",
       });
     }
 
     // 2. Kiểm tra phần mở rộng tệp (Extension Whitelist)
-    const allowedExtensions = ["pdf", "docx", "pptx", "xlsx", "png", "jpg", "jpeg", "webp", "gif", "doc", "ppt", "xls", "txt", "md", "json", "csv", "svg", "ts", "tsx", "js", "jsx", "zip"];
+    const allowedExtensions = [
+      "pdf",
+      "docx",
+      "pptx",
+      "xlsx",
+      "png",
+      "jpg",
+      "jpeg",
+      "webp",
+      "gif",
+      "doc",
+      "ppt",
+      "xls",
+      "txt",
+      "md",
+      "json",
+      "csv",
+      "svg",
+      "ts",
+      "tsx",
+      "js",
+      "jsx",
+      "zip",
+    ];
     const extMatch = fileName.toLowerCase().match(/\.([a-z0-9]+)$/);
     const fileExt = extMatch ? extMatch[1] : "";
     if (!fileExt || !allowedExtensions.includes(fileExt)) {
       return createJsonResponse({
         status: "error",
-        message: "Định dạng tệp không được hỗ trợ. Chỉ chấp nhận: " + allowedExtensions.join(", ")
+        message:
+          "Định dạng tệp không được hỗ trợ. Chỉ chấp nhận: " +
+          allowedExtensions.join(", "),
       });
     }
 
@@ -3836,12 +4812,13 @@ function handleUploadFile(data) {
       "text/markdown",
       "application/json",
       "text/csv",
-      "application/octet-stream"
+      "application/octet-stream",
     ];
     if (mimeType && !allowedMimeTypes.includes(mimeType)) {
       return createJsonResponse({
         status: "error",
-        message: "MIME type '" + mimeType + "' không được phép tải lên hệ thống."
+        message:
+          "MIME type '" + mimeType + "' không được phép tải lên hệ thống.",
       });
     }
 
@@ -3855,7 +4832,10 @@ function handleUploadFile(data) {
 
     // Chỉ cấp quyền xem trong nội bộ domain MB; tuyệt đối không fallback public link.
     try {
-      file.setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW);
+      file.setSharing(
+        DriveApp.Access.DOMAIN_WITH_LINK,
+        DriveApp.Permission.VIEW,
+      );
     } catch (e) {}
 
     const fileId = file.getId();
@@ -3871,7 +4851,13 @@ function handleUploadFile(data) {
         action: "UPLOAD_FILE",
         targetResource: fileId,
         status: "SUCCESS",
-        details: "Tải file lên Drive: " + fileName + " (" + file.getSize() + " bytes) vào thư mục: " + folder.getName()
+        details:
+          "Tải file lên Drive: " +
+          fileName +
+          " (" +
+          file.getSize() +
+          " bytes) vào thư mục: " +
+          folder.getName(),
       });
     } catch (ae) {}
 
@@ -3885,12 +4871,15 @@ function handleUploadFile(data) {
       file_url: previewUrl,
       download_url: downloadUrl,
       folder_name: folder.getName(),
-      thumbnail_url: "https://drive.google.com/thumbnail?id=" + encodeURIComponent(fileId) + "&sz=w1200"
+      thumbnail_url:
+        "https://drive.google.com/thumbnail?id=" +
+        encodeURIComponent(fileId) +
+        "&sz=w1200",
     });
   } catch (err) {
     return createJsonResponse({
       status: "error",
-      message: "Lỗi tải file lên Google Drive: " + err.toString()
+      message: "Lỗi tải file lên Google Drive: " + err.toString(),
     });
   }
 }
@@ -3901,25 +4890,66 @@ function handleUploadFile(data) {
 function handleUploadAvatar(data) {
   try {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const user = findUserBySessionToken(ss, String(data.session_token || "").trim());
-    if (!user) return createJsonResponse({ status: "unauthorized", message: "Phiên đăng nhập không hợp lệ hoặc đã hết hạn." });
+    const user = findUserBySessionToken(
+      ss,
+      String(data.session_token || "").trim(),
+    );
+    if (!user)
+      return createJsonResponse({
+        status: "unauthorized",
+        message: "Phiên đăng nhập không hợp lệ hoặc đã hết hạn.",
+      });
     const csrfResult = validateCsrfToken(data, user);
-    if (!csrfResult.valid) return createJsonResponse({ status: "forbidden", message: csrfResult.message });
+    if (!csrfResult.valid)
+      return createJsonResponse({
+        status: "forbidden",
+        message: csrfResult.message,
+      });
 
     const base64Data = data.base64Data || data.base64;
-    const email = String(data.email || data.teamsEmail || data.personalEmail || "").trim().toLowerCase();
-    const fileName = "avatar_" + (email ? email.replace(/[^a-zA-Z0-9]/g, "_") : "user") + "_" + Utilities.formatDate(new Date(), "Asia/Ho_Chi_Minh", "yyyyMMdd_HHmmss") + ".jpg";
+    const email = String(
+      data.email || data.teamsEmail || data.personalEmail || "",
+    )
+      .trim()
+      .toLowerCase();
+    const fileName =
+      "avatar_" +
+      (email ? email.replace(/[^a-zA-Z0-9]/g, "_") : "user") +
+      "_" +
+      Utilities.formatDate(new Date(), "Asia/Ho_Chi_Minh", "yyyyMMdd_HHmmss") +
+      ".jpg";
     const mimeType = data.mimeType || "image/jpeg";
 
     if (!base64Data) {
-      return createJsonResponse({ status: "error", message: "Thiếu dữ liệu ảnh Avatar (base64Data)." });
+      return createJsonResponse({
+        status: "error",
+        message: "Thiếu dữ liệu ảnh Avatar (base64Data).",
+      });
     }
-    const allowedEmails = [user.teamsEmail, user.personalEmail].map(function (value) { return String(value || "").trim().toLowerCase(); });
-    if (String(user.role || "") !== "Admin" && allowedEmails.indexOf(email) === -1) {
-      return createJsonResponse({ status: "forbidden", message: "Không có quyền cập nhật avatar của tài khoản khác." });
+    const allowedEmails = [user.teamsEmail, user.personalEmail].map(
+      function (value) {
+        return String(value || "")
+          .trim()
+          .toLowerCase();
+      },
+    );
+    if (
+      String(user.role || "") !== "Admin" &&
+      allowedEmails.indexOf(email) === -1
+    ) {
+      return createJsonResponse({
+        status: "forbidden",
+        message: "Không có quyền cập nhật avatar của tài khoản khác.",
+      });
     }
-    if (String(base64Data).length > 8000000 || !/^image\/(png|jpeg|webp)$/.test(String(mimeType).toLowerCase())) {
-      return createJsonResponse({ status: "forbidden", message: "Ảnh avatar không hợp lệ hoặc vượt giới hạn kích thước." });
+    if (
+      String(base64Data).length > 8000000 ||
+      !/^image\/(png|jpeg|webp)$/.test(String(mimeType).toLowerCase())
+    ) {
+      return createJsonResponse({
+        status: "forbidden",
+        message: "Ảnh avatar không hợp lệ hoặc vượt giới hạn kích thước.",
+      });
     }
 
     // 1. Lấy Folder 05_User_Avatars theo quy hoạch chuẩn
@@ -3930,12 +4960,18 @@ function handleUploadAvatar(data) {
     const blob = Utilities.newBlob(decoded, mimeType, fileName);
     const file = folder.createFile(blob);
 
-    try { file.setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
+    try {
+      file.setSharing(
+        DriveApp.Access.DOMAIN_WITH_LINK,
+        DriveApp.Permission.VIEW,
+      );
+    } catch (e) {}
 
     const fileId = file.getId();
     // Link ảnh trực tiếp
     const avatarUrl = "https://lh3.googleusercontent.com/d/" + fileId;
-    const fallbackAvatarUrl = "https://drive.google.com/thumbnail?id=" + fileId + "&sz=w500";
+    const fallbackAvatarUrl =
+      "https://drive.google.com/thumbnail?id=" + fileId + "&sz=w500";
     const finalAvatarUrl = avatarUrl;
 
     // 3. Tự động lưu URL Avatar vào RAW_SETTINGS (Key: USERS_LIST)
@@ -3950,7 +4986,9 @@ function handleUploadAvatar(data) {
         let foundKey = false;
         const lastRow = rawSettings.getLastRow();
         if (lastRow > 1) {
-          const dataRows = rawSettings.getRange(2, 1, lastRow - 1, 4).getValues();
+          const dataRows = rawSettings
+            .getRange(2, 1, lastRow - 1, 4)
+            .getValues();
           for (let i = 0; i < dataRows.length; i++) {
             if (dataRows[i][0] === "USERS_LIST") {
               foundKey = true;
@@ -3959,9 +4997,18 @@ function handleUploadAvatar(data) {
                 if (!Array.isArray(users)) users = [];
                 let userFound = false;
                 for (let u = 0; u < users.length; u++) {
-                  const uPEmail = String(users[u].personalEmail || "").toLowerCase().trim();
-                  const uTEmail = String(users[u].teamsEmail || "").toLowerCase().trim();
-                  if (uPEmail === email || uTEmail === email || (email && uPEmail.includes(email)) || (email && uTEmail.includes(email))) {
+                  const uPEmail = String(users[u].personalEmail || "")
+                    .toLowerCase()
+                    .trim();
+                  const uTEmail = String(users[u].teamsEmail || "")
+                    .toLowerCase()
+                    .trim();
+                  if (
+                    uPEmail === email ||
+                    uTEmail === email ||
+                    (email && uPEmail.includes(email)) ||
+                    (email && uTEmail.includes(email))
+                  ) {
                     users[u].avatarUrl = finalAvatarUrl;
                     userFound = true;
                     break;
@@ -3969,16 +5016,27 @@ function handleUploadAvatar(data) {
                 }
                 if (!userFound) {
                   users.push({
-                    displayName: email.split("@")[0].replace(/[._]/g, " ").replace(/\b\w/g, function(c) { return c.toUpperCase(); }),
+                    displayName: email
+                      .split("@")[0]
+                      .replace(/[._]/g, " ")
+                      .replace(/\b\w/g, function (c) {
+                        return c.toUpperCase();
+                      }),
                     personalEmail: email,
-                    teamsEmail: email.includes("@mbbank.com.vn") ? email : email.replace("@gmail.com", "@mbbank.com.vn"),
+                    teamsEmail: email.includes("@mbbank.com.vn")
+                      ? email
+                      : email.replace("@gmail.com", "@mbbank.com.vn"),
                     role: "Designer",
                     status: "Active",
-                    avatarUrl: finalAvatarUrl
+                    avatarUrl: finalAvatarUrl,
                   });
                 }
-                rawSettings.getRange(i + 2, 2).setValue(JSON.stringify(users, null, 2));
-                rawSettings.getRange(i + 2, 3).setValue(new Date().toISOString());
+                rawSettings
+                  .getRange(i + 2, 2)
+                  .setValue(JSON.stringify(users, null, 2));
+                rawSettings
+                  .getRange(i + 2, 3)
+                  .setValue(new Date().toISOString());
                 rawSettings.getRange(i + 2, 4).setValue(email);
               } catch (e) {}
               break;
@@ -3986,24 +5044,38 @@ function handleUploadAvatar(data) {
           }
         }
         if (!foundKey) {
-          const initialUsers = DEFAULT_INITIAL_USERS.map(function(u) {
+          const initialUsers = DEFAULT_INITIAL_USERS.map(function (u) {
             const uCopy = Object.assign({}, u);
-            if (uCopy.personalEmail.toLowerCase() === email || uCopy.teamsEmail.toLowerCase() === email) {
+            if (
+              uCopy.personalEmail.toLowerCase() === email ||
+              uCopy.teamsEmail.toLowerCase() === email
+            ) {
               uCopy.avatarUrl = finalAvatarUrl;
             }
             return uCopy;
           });
-          rawSettings.appendRow(["USERS_LIST", JSON.stringify(initialUsers, null, 2), new Date().toISOString(), email]);
+          rawSettings.appendRow([
+            "USERS_LIST",
+            JSON.stringify(initialUsers, null, 2),
+            new Date().toISOString(),
+            email,
+          ]);
         }
       }
 
       // 4. Cập nhật Sheet USERS
       const userSheet = ss.getSheetByName(SHEET_USERS_NAME);
       if (userSheet && userSheet.getLastRow() > 1) {
-        const uRows = userSheet.getRange(2, 1, userSheet.getLastRow() - 1, 6).getValues();
+        const uRows = userSheet
+          .getRange(2, 1, userSheet.getLastRow() - 1, 6)
+          .getValues();
         for (let j = 0; j < uRows.length; j++) {
-          const pEmail = String(uRows[j][2] || "").toLowerCase().trim();
-          const tEmail = String(uRows[j][3] || "").toLowerCase().trim();
+          const pEmail = String(uRows[j][2] || "")
+            .toLowerCase()
+            .trim();
+          const tEmail = String(uRows[j][3] || "")
+            .toLowerCase()
+            .trim();
           if (pEmail === email || tEmail === email) {
             userSheet.getRange(j + 2, 2).setValue(finalAvatarUrl);
             break;
@@ -4019,16 +5091,17 @@ function handleUploadAvatar(data) {
 
     return createJsonResponse({
       status: "success",
-      message: "Tải ảnh Avatar lên Google Drive (Folder UX_Portal_Avatars) và cập nhật Google Sheet thành công!",
+      message:
+        "Tải ảnh Avatar lên Google Drive (Folder UX_Portal_Avatars) và cập nhật Google Sheet thành công!",
       avatar_url: finalAvatarUrl,
       thumbnail_url: fallbackAvatarUrl,
       file_id: fileId,
-      folder_name: folderName
+      folder_name: folderName,
     });
   } catch (err) {
     return createJsonResponse({
       status: "error",
-      message: "Lỗi tải Avatar lên Google Drive: " + err.toString()
+      message: "Lỗi tải Avatar lên Google Drive: " + err.toString(),
     });
   }
 }
@@ -4037,8 +5110,9 @@ function handleUploadAvatar(data) {
  * Helper to return JSON Response
  */
 function createJsonResponse(data) {
-  return ContentService.createTextOutput(JSON.stringify(data))
-    .setMimeType(ContentService.MimeType.JSON);
+  return ContentService.createTextOutput(JSON.stringify(data)).setMimeType(
+    ContentService.MimeType.JSON,
+  );
 }
 
 /**
@@ -4054,11 +5128,25 @@ function testAvatarDrive() {
       folder = folders.next();
     } else {
       folder = DriveApp.createFolder(folderName);
-      folder.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+      folder.setSharing(
+        DriveApp.Access.ANYONE_WITH_LINK,
+        DriveApp.Permission.VIEW,
+      );
     }
-    ui.alert("✅ Thành công", "Folder '" + folderName + "' đã sẵn sàng trên Google Drive!\nURL: " + folder.getUrl(), ui.ButtonSet.OK);
+    ui.alert(
+      "✅ Thành công",
+      "Folder '" +
+        folderName +
+        "' đã sẵn sàng trên Google Drive!\nURL: " +
+        folder.getUrl(),
+      ui.ButtonSet.OK,
+    );
   } catch (err) {
-    ui.alert("❌ Lỗi Google Drive", "Không thể tạo folder: " + err.toString(), ui.ButtonSet.OK);
+    ui.alert(
+      "❌ Lỗi Google Drive",
+      "Không thể tạo folder: " + err.toString(),
+      ui.ButtonSet.OK,
+    );
   }
 }
 
@@ -4089,16 +5177,26 @@ function getOrInitTeamMembers(ss) {
 
   if (rawSettings && rawSettings.getLastRow() > 1) {
     try {
-      const dataRows = rawSettings.getRange(2, 1, rawSettings.getLastRow() - 1, 2).getValues();
+      const dataRows = rawSettings
+        .getRange(2, 1, rawSettings.getLastRow() - 1, 2)
+        .getValues();
       for (let i = 0; i < dataRows.length; i++) {
         if (dataRows[i][0] === "USERS_LIST" && dataRows[i][1]) {
           const parsed = JSON.parse(dataRows[i][1]);
           if (Array.isArray(parsed)) {
-            parsed.forEach(function(u) {
-              const k1 = String(u.teamsEmail || "").trim().toLowerCase();
-              const k2 = String(u.personalEmail || "").trim().toLowerCase();
-              const k3 = String(u.email || "").trim().toLowerCase();
-              const k4 = String(u.name || u.displayName || "").trim().toLowerCase();
+            parsed.forEach(function (u) {
+              const k1 = String(u.teamsEmail || "")
+                .trim()
+                .toLowerCase();
+              const k2 = String(u.personalEmail || "")
+                .trim()
+                .toLowerCase();
+              const k3 = String(u.email || "")
+                .trim()
+                .toLowerCase();
+              const k4 = String(u.name || u.displayName || "")
+                .trim()
+                .toLowerCase();
               if (k1) rawMap[k1] = u;
               if (k2) rawMap[k2] = u;
               if (k3) rawMap[k3] = u;
@@ -4114,7 +5212,9 @@ function getOrInitTeamMembers(ss) {
   const userSheet = ss.getSheetByName(SHEET_USERS_NAME);
   if (userSheet && userSheet.getLastRow() > 1) {
     const colCount = Math.max(14, userSheet.getLastColumn());
-    const data = userSheet.getRange(2, 1, userSheet.getLastRow() - 1, colCount).getValues();
+    const data = userSheet
+      .getRange(2, 1, userSheet.getLastRow() - 1, colCount)
+      .getValues();
     const mergedList = [];
 
     for (let i = 0; i < data.length; i++) {
@@ -4130,38 +5230,72 @@ function getOrInitTeamMembers(ss) {
 
       let role = "Designer";
       if (rawRole.toLowerCase().indexOf("admin") !== -1) role = "Admin";
-      else if (rawRole.toLowerCase().indexOf("owner") !== -1) role = "Design Owner";
+      else if (rawRole.toLowerCase().indexOf("owner") !== -1)
+        role = "Design Owner";
       else if (rawRole.toLowerCase().indexOf("po") !== -1) role = "PO";
-      else if (rawRole.toLowerCase().indexOf("biz") !== -1 || rawRole.toLowerCase().indexOf("business") !== -1) role = "Business";
+      else if (
+        rawRole.toLowerCase().indexOf("biz") !== -1 ||
+        rawRole.toLowerCase().indexOf("business") !== -1
+      )
+        role = "Business";
       else role = "Designer";
 
       const key1 = rowTeamsEmail.toLowerCase();
       const key2 = rowPersonalEmail.toLowerCase();
       const key4 = rowName.toLowerCase();
-      const existing = (key1 && rawMap[key1]) || (key2 && rawMap[key2]) || (key4 && rawMap[key4]) || null;
+      const existing =
+        (key1 && rawMap[key1]) ||
+        (key2 && rawMap[key2]) ||
+        (key4 && rawMap[key4]) ||
+        null;
 
       const userObj = {
-        id: existing && existing.id ? existing.id : ("mem-" + (i + 1)),
-        name: rowName || (existing ? (existing.name || existing.displayName) : "Thành viên UX"),
-        displayName: rowName || (existing ? (existing.displayName || existing.name) : "Thành viên UX"),
+        id: existing && existing.id ? existing.id : "mem-" + (i + 1),
+        name:
+          rowName ||
+          (existing ? existing.name || existing.displayName : "Thành viên UX"),
+        displayName:
+          rowName ||
+          (existing ? existing.displayName || existing.name : "Thành viên UX"),
         avatarUrl: rowAvatar || (existing ? existing.avatarUrl : ""),
-        personalEmail: rowPersonalEmail || (existing ? existing.personalEmail : ""),
+        personalEmail:
+          rowPersonalEmail || (existing ? existing.personalEmail : ""),
         teamsEmail: rowTeamsEmail || (existing ? existing.teamsEmail : ""),
-        email: rowTeamsEmail || rowPersonalEmail || (existing ? existing.email : ""),
+        email:
+          rowTeamsEmail || rowPersonalEmail || (existing ? existing.email : ""),
         status: rowStatus || (existing ? existing.status : "Active"),
         role: role,
-        sessionPolicy: rowPolicy || (existing ? (existing.sessionPolicy || existing.session_policy) : "inherit"),
+        sessionPolicy:
+          rowPolicy ||
+          (existing
+            ? existing.sessionPolicy || existing.session_policy
+            : "inherit"),
         squad: existing && existing.squad ? existing.squad : "All Squads",
-        squads: existing && Array.isArray(existing.squads) && existing.squads.length > 0 ? existing.squads : ["All Squads"],
-        products: existing && Array.isArray(existing.products) && existing.products.length > 0 ? existing.products : ["Toàn hàng"],
-        capacityLimit: existing && existing.capacityLimit ? existing.capacityLimit : 8,
-        activeTasks: existing && existing.activeTasks ? existing.activeTasks : 0,
-        permissions: existing && existing.permissions ? existing.permissions : {
-          canAssign: role === "Admin" || role === "Design Owner",
-          canApprovePo: true,
-          canExport: true,
-          canManageSystem: role === "Admin"
-        }
+        squads:
+          existing &&
+          Array.isArray(existing.squads) &&
+          existing.squads.length > 0
+            ? existing.squads
+            : ["All Squads"],
+        products:
+          existing &&
+          Array.isArray(existing.products) &&
+          existing.products.length > 0
+            ? existing.products
+            : ["Toàn hàng"],
+        capacityLimit:
+          existing && existing.capacityLimit ? existing.capacityLimit : 8,
+        activeTasks:
+          existing && existing.activeTasks ? existing.activeTasks : 0,
+        permissions:
+          existing && existing.permissions
+            ? existing.permissions
+            : {
+                canAssign: role === "Admin" || role === "Design Owner",
+                canApprovePo: true,
+                canExport: true,
+                canManageSystem: role === "Admin",
+              },
       };
 
       mergedList.push(userObj);
@@ -4182,14 +5316,23 @@ function getOrInitTeamMembers(ss) {
               }
             }
           }
-          const nowStr = Utilities.formatDate(new Date(), "Asia/Ho_Chi_Minh", "dd/MM/yyyy HH:mm:ss");
+          const nowStr = Utilities.formatDate(
+            new Date(),
+            "Asia/Ho_Chi_Minh",
+            "dd/MM/yyyy HH:mm:ss",
+          );
           const payload = JSON.stringify(mergedList, null, 2);
           if (foundRow > 0) {
             rawSettings.getRange(foundRow, 2).setValue(payload);
             rawSettings.getRange(foundRow, 3).setValue(nowStr);
             rawSettings.getRange(foundRow, 4).setValue("Auto-Merge from USERS");
           } else {
-            rawSettings.appendRow(["USERS_LIST", payload, nowStr, "Auto-Merge from USERS"]);
+            rawSettings.appendRow([
+              "USERS_LIST",
+              payload,
+              nowStr,
+              "Auto-Merge from USERS",
+            ]);
           }
         }
       } catch (e) {}
@@ -4199,7 +5342,7 @@ function getOrInitTeamMembers(ss) {
   }
 
   // 3. Fallback mặc định ban đầu nếu cả 2 bảng đều chưa có dữ liệu
-  return DEFAULT_INITIAL_USERS.map(function(u, idx) {
+  return DEFAULT_INITIAL_USERS.map(function (u, idx) {
     return {
       id: "mem-" + (idx + 1),
       name: u.displayName,
@@ -4218,8 +5361,8 @@ function getOrInitTeamMembers(ss) {
         canAssign: u.role === "Admin" || u.role === "Design Owner",
         canApprovePo: true,
         canExport: true,
-        canManageSystem: u.role === "Admin"
-      }
+        canManageSystem: u.role === "Admin",
+      },
     };
   });
 }
@@ -4235,7 +5378,8 @@ function handleSyncTeamMembers(data) {
   if (!user) {
     return createJsonResponse({
       status: "unauthorized",
-      message: "Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng xác thực lại qua Teams."
+      message:
+        "Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng xác thực lại qua Teams.",
     });
   }
 
@@ -4247,11 +5391,13 @@ function handleSyncTeamMembers(data) {
       action: "UNAUTHORIZED_SYNC_USERS",
       targetResource: "USERS_LIST",
       status: "FORBIDDEN",
-      details: "Người dùng không có quyền Admin cố gắng đồng bộ danh sách nhân sự."
+      details:
+        "Người dùng không có quyền Admin cố gắng đồng bộ danh sách nhân sự.",
     });
     return createJsonResponse({
       status: "forbidden",
-      message: "Từ chối truy cập: Chỉ quản trị viên (Admin) mới có quyền cập nhật danh sách nhân sự."
+      message:
+        "Từ chối truy cập: Chỉ quản trị viên (Admin) mới có quyền cập nhật danh sách nhân sự.",
     });
   }
 
@@ -4260,17 +5406,24 @@ function handleSyncTeamMembers(data) {
   if (!csrfResult.valid) {
     return createJsonResponse({
       status: "forbidden",
-      message: csrfResult.message
+      message: csrfResult.message,
     });
   }
 
   const members = data.members || data.users || [];
   if (!Array.isArray(members)) {
-    return createJsonResponse({ status: "error", message: "Dữ liệu nhân sự không đúng định dạng mảng." });
+    return createJsonResponse({
+      status: "error",
+      message: "Dữ liệu nhân sự không đúng định dạng mảng.",
+    });
   }
 
   const now = new Date();
-  const formattedDate = Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "dd/MM/yyyy HH:mm:ss");
+  const formattedDate = Utilities.formatDate(
+    now,
+    "Asia/Ho_Chi_Minh",
+    "dd/MM/yyyy HH:mm:ss",
+  );
 
   // 1. Cập nhật vào sheet RAW_SETTINGS (Key: USERS_LIST)
   let rawSettings = ss.getSheetByName(SHEET_RAW_SETTINGS);
@@ -4296,9 +5449,16 @@ function handleSyncTeamMembers(data) {
     if (foundRow > 0) {
       rawSettings.getRange(foundRow, 2).setValue(usersJsonPayload);
       rawSettings.getRange(foundRow, 3).setValue(formattedDate);
-      rawSettings.getRange(foundRow, 4).setValue(data.updated_by || "Admin Portal");
+      rawSettings
+        .getRange(foundRow, 4)
+        .setValue(data.updated_by || "Admin Portal");
     } else {
-      rawSettings.appendRow(["USERS_LIST", usersJsonPayload, formattedDate, data.updated_by || "Admin Portal"]);
+      rawSettings.appendRow([
+        "USERS_LIST",
+        usersJsonPayload,
+        formattedDate,
+        data.updated_by || "Admin Portal",
+      ]);
     }
   }
 
@@ -4312,9 +5472,13 @@ function handleSyncTeamMembers(data) {
   const existingTokens = {};
   if (userSheet && userSheet.getLastRow() > 1) {
     const colCount = Math.max(14, userSheet.getLastColumn());
-    const oldData = userSheet.getRange(2, 1, userSheet.getLastRow() - 1, colCount).getValues();
+    const oldData = userSheet
+      .getRange(2, 1, userSheet.getLastRow() - 1, colCount)
+      .getValues();
     for (let i = 0; i < oldData.length; i++) {
-      const emailKey = String(oldData[i][3] || oldData[i][2] || "").trim().toLowerCase();
+      const emailKey = String(oldData[i][3] || oldData[i][2] || "")
+        .trim()
+        .toLowerCase();
       if (emailKey) {
         existingTokens[emailKey] = {
           otp: oldData[i][6],
@@ -4324,7 +5488,7 @@ function handleSyncTeamMembers(data) {
           sessionExpires: oldData[i][10],
           notes: oldData[i][11],
           sessionPolicy: oldData[i][12] || "",
-          lastActiveAt: oldData[i][13] || ""
+          lastActiveAt: oldData[i][13] || "",
         };
       }
     }
@@ -4336,16 +5500,25 @@ function handleSyncTeamMembers(data) {
   }
 
   if (userSheet) {
-    const userRows = members.map(function(m) {
+    const userRows = members.map(function (m) {
       const teamsEmail = String(m.teamsEmail || m.email || "").trim();
-      const personalEmail = String(m.personalEmail || m.email || teamsEmail).trim();
-      const emailKey = String(teamsEmail || personalEmail || m.email || "").trim().toLowerCase();
+      const personalEmail = String(
+        m.personalEmail || m.email || teamsEmail,
+      ).trim();
+      const emailKey = String(teamsEmail || personalEmail || m.email || "")
+        .trim()
+        .toLowerCase();
       const tokenInfo = existingTokens[emailKey] || {};
-      const memberPolicy = (m.sessionPolicy !== undefined && m.sessionPolicy !== null && m.sessionPolicy !== "")
-        ? m.sessionPolicy
-        : ((m.session_policy !== undefined && m.session_policy !== null && m.session_policy !== "")
-          ? m.session_policy
-          : (tokenInfo.sessionPolicy || ""));
+      const memberPolicy =
+        m.sessionPolicy !== undefined &&
+        m.sessionPolicy !== null &&
+        m.sessionPolicy !== ""
+          ? m.sessionPolicy
+          : m.session_policy !== undefined &&
+              m.session_policy !== null &&
+              m.session_policy !== ""
+            ? m.session_policy
+            : tokenInfo.sessionPolicy || "";
       return [
         m.name || m.displayName || "Thành viên UX",
         m.avatarUrl || "",
@@ -4358,9 +5531,11 @@ function handleSyncTeamMembers(data) {
         tokenInfo.otpAttempts || 0,
         tokenInfo.sessionToken || "",
         tokenInfo.sessionExpires || "",
-        tokenInfo.notes || ("Đồng bộ từ Portal lúc " + Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "HH:mm:ss dd/MM")),
+        tokenInfo.notes ||
+          "Đồng bộ từ Portal lúc " +
+            Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "HH:mm:ss dd/MM"),
         memberPolicy,
-        tokenInfo.lastActiveAt || ""
+        tokenInfo.lastActiveAt || "",
       ];
     });
 
@@ -4374,21 +5549,24 @@ function handleSyncTeamMembers(data) {
     projectSettingsToHumanSheets();
   } catch (e) {}
 
-
   // 4. Ghi Audit Log vào sheet LOGS
   logActionToSheet(ss, {
     personalEmail: data.user_email || "admin@mbbank.com.vn",
     teamsEmail: data.user_email || "admin@mbbank.com.vn",
     action: "SYNC_TEAM_MEMBERS",
-    details: "Đã đồng bộ danh sách " + members.length + " nhân sự vào Google Sheet",
-    status: "SUCCESS"
+    details:
+      "Đã đồng bộ danh sách " + members.length + " nhân sự vào Google Sheet",
+    status: "SUCCESS",
   });
 
   return createJsonResponse({
     status: "success",
-    message: "Đã đồng bộ thành công " + members.length + " nhân sự vào Google Sheet (RAW_SETTINGS, USERS, Users_View)!",
+    message:
+      "Đã đồng bộ thành công " +
+      members.length +
+      " nhân sự vào Google Sheet (RAW_SETTINGS, USERS, Users_View)!",
     members_count: members.length,
-    timestamp: formattedDate
+    timestamp: formattedDate,
   });
 }
 
@@ -4404,40 +5582,73 @@ function handleSyncMasterData(data) {
   if (!user) {
     return createJsonResponse({
       status: "unauthorized",
-      message: "Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng xác thực lại qua Teams."
+      message:
+        "Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng xác thực lại qua Teams.",
     });
   }
 
   // 1. RBAC Enforcement (Item 2). IA tree là dữ liệu nghiệp vụ riêng,
   // cho phép các role có cap-ia-edit đồng bộ khi payload không chứa master data khác.
-  const hasIATrees = typeof data.ia_trees !== "undefined" || typeof data.iaTrees !== "undefined";
-  const hasArtifacts = typeof data.ai_artifacts !== "undefined" || typeof data.aiArtifacts !== "undefined";
-  const hasTeamEvents = typeof data.team_events !== "undefined" || typeof data.teamEvents !== "undefined";
+  const hasIATrees =
+    typeof data.ia_trees !== "undefined" || typeof data.iaTrees !== "undefined";
+  const hasArtifacts =
+    typeof data.ai_artifacts !== "undefined" ||
+    typeof data.aiArtifacts !== "undefined";
+  const hasTeamEvents =
+    typeof data.team_events !== "undefined" ||
+    typeof data.teamEvents !== "undefined";
   const nonIAMasterKeys = [
-    "squads", "products", "phases", "selections", "status_rules", "audit_logs",
-    "rbac", "nav_items", "nav_order", "team_members", "members", "form_config", "formConfig",
-    "session_policies", "sessionPolicies"
+    "squads",
+    "products",
+    "phases",
+    "selections",
+    "status_rules",
+    "audit_logs",
+    "rbac",
+    "nav_items",
+    "nav_order",
+    "team_members",
+    "members",
+    "form_config",
+    "formConfig",
+    "session_policies",
+    "sessionPolicies",
   ];
-  const isIAOnlySync = hasIATrees && !nonIAMasterKeys.some(function(key) {
-    return typeof data[key] !== "undefined";
-  });
-  const isArtifactsOrEventsOnlySync = (hasArtifacts || hasTeamEvents) && !nonIAMasterKeys.some(function(key) {
-    return typeof data[key] !== "undefined";
-  });
+  const isIAOnlySync =
+    hasIATrees &&
+    !nonIAMasterKeys.some(function (key) {
+      return typeof data[key] !== "undefined";
+    });
+  const isArtifactsOrEventsOnlySync =
+    (hasArtifacts || hasTeamEvents) &&
+    !nonIAMasterKeys.some(function (key) {
+      return typeof data[key] !== "undefined";
+    });
   let iaEditRoles = ["Admin", "Design Owner", "Designer"];
   let artifactUploadRoles = ["Admin", "Design Owner", "Designer"];
   if (isIAOnlySync || isArtifactsOrEventsOnlySync) {
     try {
       const settingsForRbac = ss.getSheetByName(SHEET_RAW_SETTINGS);
-      const currentMasterData = readMasterDataFromSettingsSheet(settingsForRbac);
-      const configuredRoles = currentMasterData.RBAC_CONFIG && currentMasterData.RBAC_CONFIG["cap-ia-edit"];
+      const currentMasterData =
+        readMasterDataFromSettingsSheet(settingsForRbac);
+      const configuredRoles =
+        currentMasterData.RBAC_CONFIG &&
+        currentMasterData.RBAC_CONFIG["cap-ia-edit"];
       if (Array.isArray(configuredRoles)) iaEditRoles = configuredRoles;
-      const configuredArtifactRoles = currentMasterData.RBAC_CONFIG && currentMasterData.RBAC_CONFIG["cap-ai-artifacts-upload"];
-      if (Array.isArray(configuredArtifactRoles)) artifactUploadRoles = configuredArtifactRoles;
+      const configuredArtifactRoles =
+        currentMasterData.RBAC_CONFIG &&
+        currentMasterData.RBAC_CONFIG["cap-ai-artifacts-upload"];
+      if (Array.isArray(configuredArtifactRoles))
+        artifactUploadRoles = configuredArtifactRoles;
     } catch (rbacReadError) {}
   }
-  const canSyncIA = isIAOnlySync && iaEditRoles.indexOf(String(user.role || "")) !== -1;
-  const canSyncArtifactsOrEvents = isArtifactsOrEventsOnlySync && (artifactUploadRoles.indexOf(String(user.role || "")) !== -1 || ["Admin", "Design Owner", "Designer"].indexOf(String(user.role || "")) !== -1);
+  const canSyncIA =
+    isIAOnlySync && iaEditRoles.indexOf(String(user.role || "")) !== -1;
+  const canSyncArtifactsOrEvents =
+    isArtifactsOrEventsOnlySync &&
+    (artifactUploadRoles.indexOf(String(user.role || "")) !== -1 ||
+      ["Admin", "Design Owner", "Designer"].indexOf(String(user.role || "")) !==
+        -1);
 
   if (user.role !== "Admin" && !canSyncIA && !canSyncArtifactsOrEvents) {
     recordAuditLog(ss, {
@@ -4446,11 +5657,12 @@ function handleSyncMasterData(data) {
       action: "UNAUTHORIZED_SYNC_MASTER_DATA",
       targetResource: "RAW_SETTINGS",
       status: "FORBIDDEN",
-      details: "Người dùng không có quyền Admin cố gắng cập nhật Master Data."
+      details: "Người dùng không có quyền Admin cố gắng cập nhật Master Data.",
     });
     return createJsonResponse({
       status: "forbidden",
-      message: "Từ chối truy cập: Chỉ quản trị viên (Admin) mới có quyền cập nhật Master Data."
+      message:
+        "Từ chối truy cập: Chỉ quản trị viên (Admin) mới có quyền cập nhật Master Data.",
     });
   }
 
@@ -4459,22 +5671,31 @@ function handleSyncMasterData(data) {
   if (!csrfResult.valid) {
     return createJsonResponse({
       status: "forbidden",
-      message: csrfResult.message
+      message: csrfResult.message,
     });
   }
 
   const isTest = isTestPayload(data);
-  let rawSettings = isTest ? getOrInitRawSettingsTestSheet(ss) : ss.getSheetByName(SHEET_RAW_SETTINGS);
+  let rawSettings = isTest
+    ? getOrInitRawSettingsTestSheet(ss)
+    : ss.getSheetByName(SHEET_RAW_SETTINGS);
   if (!rawSettings && !isTest) {
     initCoreSheets();
     rawSettings = ss.getSheetByName(SHEET_RAW_SETTINGS);
   }
   if (!rawSettings) {
-    return createJsonResponse({ status: "error", message: "Không tìm thấy sheet RAW_SETTINGS" });
+    return createJsonResponse({
+      status: "error",
+      message: "Không tìm thấy sheet RAW_SETTINGS",
+    });
   }
 
   const now = new Date();
-  const formattedDate = Utilities.formatDate(now, "Asia/Ho_Chi_Minh", "dd/MM/yyyy HH:mm:ss");
+  const formattedDate = Utilities.formatDate(
+    now,
+    "Asia/Ho_Chi_Minh",
+    "dd/MM/yyyy HH:mm:ss",
+  );
   const updatedBy = data.updated_by || "Admin Portal";
 
   const configsToSave = {};
@@ -4482,17 +5703,28 @@ function handleSyncMasterData(data) {
   if (data.products) configsToSave["PRODUCTS_CONFIG"] = data.products;
   if (data.phases) configsToSave["PHASES_CONFIG"] = data.phases;
   if (data.selections) configsToSave["SELECTIONS_CONFIG"] = data.selections;
-  if (data.status_rules) configsToSave["STATUS_RULES_CONFIG"] = data.status_rules;
+  if (data.status_rules)
+    configsToSave["STATUS_RULES_CONFIG"] = data.status_rules;
   if (data.audit_logs) configsToSave["AUDIT_LOGS_CONFIG"] = data.audit_logs;
   if (data.rbac) configsToSave["RBAC_CONFIG"] = data.rbac;
-  if (data.session_policies || data.sessionPolicies) configsToSave["SESSION_POLICIES_CONFIG"] = data.session_policies || data.sessionPolicies;
-  if (data.nav_items || data.navConfig) configsToSave["NAV_ITEMS_CONFIG"] = data.nav_items || data.navConfig;
-  if (data.nav_order || data.navOrder) configsToSave["NAV_ORDER_CONFIG"] = data.nav_order || data.navOrder;
-  if (data.team_members || data.members) configsToSave["USERS_LIST"] = data.team_members || data.members;
-  if (data.form_config || data.formConfig) configsToSave["FORM_CONFIG"] = data.form_config || data.formConfig;
-  if (data.ia_trees || data.iaTrees) configsToSave["IA_TREES_DATA"] = data.ia_trees || data.iaTrees;
-  if (data.ai_artifacts || data.aiArtifacts) configsToSave["AI_ARTIFACTS_CONFIG"] = data.ai_artifacts || data.aiArtifacts;
-  if (data.team_events || data.teamEvents) configsToSave["TEAM_EVENTS_CONFIG"] = data.team_events || data.teamEvents;
+  if (data.session_policies || data.sessionPolicies)
+    configsToSave["SESSION_POLICIES_CONFIG"] =
+      data.session_policies || data.sessionPolicies;
+  if (data.nav_items || data.navConfig)
+    configsToSave["NAV_ITEMS_CONFIG"] = data.nav_items || data.navConfig;
+  if (data.nav_order || data.navOrder)
+    configsToSave["NAV_ORDER_CONFIG"] = data.nav_order || data.navOrder;
+  if (data.team_members || data.members)
+    configsToSave["USERS_LIST"] = data.team_members || data.members;
+  if (data.form_config || data.formConfig)
+    configsToSave["FORM_CONFIG"] = data.form_config || data.formConfig;
+  if (data.ia_trees || data.iaTrees)
+    configsToSave["IA_TREES_DATA"] = data.ia_trees || data.iaTrees;
+  if (data.ai_artifacts || data.aiArtifacts)
+    configsToSave["AI_ARTIFACTS_CONFIG"] =
+      data.ai_artifacts || data.aiArtifacts;
+  if (data.team_events || data.teamEvents)
+    configsToSave["TEAM_EVENTS_CONFIG"] = data.team_events || data.teamEvents;
 
   const existingKeys = {};
   const lastRow = rawSettings.getLastRow();
@@ -4532,7 +5764,10 @@ function handleSyncMasterData(data) {
       writeSettingRow(configKey, "[MULTI_CHUNK:" + numChunks + "]");
       writeSettingRow(configKey + "_CHUNKS", String(numChunks));
       for (let c = 0; c < numChunks; c++) {
-        const chunkPart = payloadStr.substring(c * MAX_CELL_LIMIT, (c + 1) * MAX_CELL_LIMIT);
+        const chunkPart = payloadStr.substring(
+          c * MAX_CELL_LIMIT,
+          (c + 1) * MAX_CELL_LIMIT,
+        );
         writeSettingRow(configKey + "_CHUNK_" + c, chunkPart);
       }
       // Dọn dẹp các chunk thừa cũ nếu lần lưu mới ít chunk hơn lần trước
@@ -4552,12 +5787,12 @@ function handleSyncMasterData(data) {
 
   return createJsonResponse({
     status: "success",
-    message: isTest 
-      ? "Đã đồng bộ Master Data vào RAW_SETTINGS_TEST thành công (Chế độ Preview/Test cách ly)!" 
+    message: isTest
+      ? "Đã đồng bộ Master Data vào RAW_SETTINGS_TEST thành công (Chế độ Preview/Test cách ly)!"
       : "Đã đồng bộ Master Data cấu hình vào Google Sheet thành công!",
     is_test: isTest,
     target_sheet: isTest ? SHEET_RAW_SETTINGS_TEST : SHEET_RAW_SETTINGS,
-    timestamp: formattedDate
+    timestamp: formattedDate,
   });
 }
 
@@ -4587,10 +5822,13 @@ function getOrInitTestBankSheet(ss) {
       "Questions_JSON",
       "Created_At",
       "Created_By",
-      "Status"
+      "Status",
     ];
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
-    sheet.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#E2E8F0");
+    sheet
+      .getRange(1, 1, 1, headers.length)
+      .setFontWeight("bold")
+      .setBackground("#E2E8F0");
   }
   return sheet;
 }
@@ -4618,10 +5856,13 @@ function getOrInitTestSubmissionsSheet(ss) {
       "Status",
       "Graded_By",
       "Graded_At",
-      "Answers_JSON"
+      "Answers_JSON",
     ];
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
-    sheet.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#E2E8F0");
+    sheet
+      .getRange(1, 1, 1, headers.length)
+      .setFontWeight("bold")
+      .setBackground("#E2E8F0");
   }
   return sheet;
 }
@@ -4647,7 +5888,7 @@ function handleSaveTest(data) {
     JSON.stringify(test.questions || []),
     test.createdAt || new Date().toISOString(),
     test.createdBy || "Admin",
-    test.status || "Active"
+    test.status || "Active",
   ];
 
   sheet.appendRow(row);
@@ -4655,7 +5896,7 @@ function handleSaveTest(data) {
   return createJsonResponse({
     status: "success",
     message: "Đã lưu đề thi vào Google Sheet thành công!",
-    test_id: test.id
+    test_id: test.id,
   });
 }
 
@@ -4683,7 +5924,7 @@ function handleSubmitTest(data) {
     sub.status || "Chờ chấm tự luận",
     sub.gradedBy || "",
     sub.gradedAt || "",
-    JSON.stringify(sub.answers || [])
+    JSON.stringify(sub.answers || []),
   ];
 
   sheet.appendRow(row);
@@ -4691,7 +5932,7 @@ function handleSubmitTest(data) {
   return createJsonResponse({
     status: "success",
     message: "Đã ghi nhận bài thi của nhân sự vào Google Sheet!",
-    submission_id: sub.id
+    submission_id: sub.id,
   });
 }
 
@@ -4717,17 +5958,22 @@ function handleGradeEssay(data) {
         sheet.getRange(rowIdx, 14).setValue(updatedSub.gradedBy || "Admin"); // Graded_By
         sheet.getRange(rowIdx, 15).setValue(new Date().toISOString()); // Graded_At
         if (updatedSub.answers) {
-          sheet.getRange(rowIdx, 16).setValue(JSON.stringify(updatedSub.answers));
+          sheet
+            .getRange(rowIdx, 16)
+            .setValue(JSON.stringify(updatedSub.answers));
         }
         return createJsonResponse({
           status: "success",
-          message: "Đã cập nhật điểm tự luận vào Google Sheet thành công!"
+          message: "Đã cập nhật điểm tự luận vào Google Sheet thành công!",
         });
       }
     }
   }
 
-  return createJsonResponse({ status: "error", message: "Không tìm thấy bài nộp: " + subId });
+  return createJsonResponse({
+    status: "error",
+    message: "Không tìm thấy bài nộp: " + subId,
+  });
 }
 
 /**
@@ -4760,7 +6006,7 @@ function handleGetTests() {
         questions: questions,
         createdAt: data[i][10],
         createdBy: data[i][11],
-        status: data[i][12] || "Active"
+        status: data[i][12] || "Active",
       });
     }
   }
@@ -4802,7 +6048,7 @@ function handleGetSubmissions() {
         status: data[i][12] || "Chờ chấm tự luận",
         gradedBy: data[i][13],
         gradedAt: data[i][14],
-        answers: answers
+        answers: answers,
       });
     }
   }
@@ -4821,7 +6067,7 @@ const LEAVE_SYNC_CONFIG = {
   SPREADSHEET_ID: "1oeDjaIMIuDsG2bDG2HT8euLICVXxQvWpf-2jfDr3Vlg",
   SHEET_GID: "917777763",
   CACHE_KEY: "UXMB_CACHED_TEAM_LEAVES_DATA_V1",
-  CACHE_TTL_SECONDS: 300 // 5 phút cache
+  CACHE_TTL_SECONDS: 300, // 5 phút cache
 };
 
 function fetchTeamLeavesData(forceRefresh) {
@@ -4844,7 +6090,10 @@ function fetchTeamLeavesData(forceRefresh) {
       const sheets = ss.getSheets();
       let targetSheet = null;
       for (let i = 0; i < sheets.length; i++) {
-        if (sheets[i].getSheetId().toString() === LEAVE_SYNC_CONFIG.SHEET_GID.toString()) {
+        if (
+          sheets[i].getSheetId().toString() ===
+          LEAVE_SYNC_CONFIG.SHEET_GID.toString()
+        ) {
           targetSheet = sheets[i];
           break;
         }
@@ -4862,14 +6111,15 @@ function fetchTeamLeavesData(forceRefresh) {
 
     // LỚP 2: Fallback qua UrlFetchApp Google Visualization CSV
     if (!rows || rows.length === 0) {
-      const exportUrl = "https://docs.google.com/spreadsheets/d/" + 
-        LEAVE_SYNC_CONFIG.SPREADSHEET_ID + 
-        "/gviz/tq?tqx=out:csv&gid=" + 
+      const exportUrl =
+        "https://docs.google.com/spreadsheets/d/" +
+        LEAVE_SYNC_CONFIG.SPREADSHEET_ID +
+        "/gviz/tq?tqx=out:csv&gid=" +
         LEAVE_SYNC_CONFIG.SHEET_GID;
 
       const response = UrlFetchApp.fetch(exportUrl, {
         muteHttpExceptions: true,
-        headers: { "Accept": "text/csv; charset=UTF-8" }
+        headers: { Accept: "text/csv; charset=UTF-8" },
       });
 
       if (response.getResponseCode() === 200) {
@@ -4886,18 +6136,26 @@ function fetchTeamLeavesData(forceRefresh) {
 
       let dateRaw = String(row[2] || "").trim();
       if (row[2] instanceof Date) {
-        dateRaw = Utilities.formatDate(row[2], "Asia/Ho_Chi_Minh", "dd/MM/yyyy");
+        dateRaw = Utilities.formatDate(
+          row[2],
+          "Asia/Ho_Chi_Minh",
+          "dd/MM/yyyy",
+        );
       }
 
       const leaveTypeRaw = String(row[3] || "").trim();
       const reason = String(row[4] || "").trim();
       const userName = String(row[5] || "").trim();
-      let emailMbRaw = String(row[6] || "").trim().toLowerCase();
+      let emailMbRaw = String(row[6] || "")
+        .trim()
+        .toLowerCase();
 
       // BỎ QUA NẾU CỘT G TRỐNG
       if (!emailMbRaw) continue;
 
-      const emails = emailMbRaw.match(/[a-zA-Z0-9._%+-]+@mbbank\.com\.vn/g) || [emailMbRaw];
+      const emails = emailMbRaw.match(/[a-zA-Z0-9._%+-]+@mbbank\.com\.vn/g) || [
+        emailMbRaw,
+      ];
       for (let j = 0; j < emails.length; j++) {
         const email = emails[j];
 
@@ -4914,13 +6172,20 @@ function fetchTeamLeavesData(forceRefresh) {
         let isoDate = "";
         const parts = dateRaw.split("/");
         if (parts.length === 3) {
-          isoDate = parts[2] + "-" + 
-            (parts[1].length < 2 ? "0" + parts[1] : parts[1]) + "-" + 
+          isoDate =
+            parts[2] +
+            "-" +
+            (parts[1].length < 2 ? "0" + parts[1] : parts[1]) +
+            "-" +
             (parts[0].length < 2 ? "0" + parts[0] : parts[0]);
         }
 
         const usernamePrefix = email.split("@")[0];
-        const recordId = "LEAVE_" + (isoDate || dateRaw).replace(/[^0-9]/g, "") + "_" + usernamePrefix;
+        const recordId =
+          "LEAVE_" +
+          (isoDate || dateRaw).replace(/[^0-9]/g, "") +
+          "_" +
+          usernamePrefix;
 
         cleanLeaves.push({
           id: recordId,
@@ -4931,13 +6196,17 @@ function fetchTeamLeavesData(forceRefresh) {
           reason: reason,
           user_name: userName,
           email: email,
-          synced_at: new Date().toISOString()
+          synced_at: new Date().toISOString(),
         });
       }
     }
 
     try {
-      cache.put(LEAVE_SYNC_CONFIG.CACHE_KEY, JSON.stringify(cleanLeaves), LEAVE_SYNC_CONFIG.CACHE_TTL_SECONDS);
+      cache.put(
+        LEAVE_SYNC_CONFIG.CACHE_KEY,
+        JSON.stringify(cleanLeaves),
+        LEAVE_SYNC_CONFIG.CACHE_TTL_SECONDS,
+      );
     } catch (e) {}
 
     return cleanLeaves;
@@ -5005,12 +6274,12 @@ function handleGetUnifiedOperationalData(data) {
       members: members,
       leaves: leaves,
       master_data: masterData,
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
     });
   } catch (error) {
     return createJsonResponse({
       status: "error",
-      message: "Lỗi handleGetUnifiedOperationalData: " + error.toString()
+      message: "Lỗi handleGetUnifiedOperationalData: " + error.toString(),
     });
   }
 }
@@ -5032,7 +6301,11 @@ function getAuthenticatedChatIdentity_(data, requireCsrf) {
   const sessionToken = String((data && data.session_token) || "").trim();
   const user = findUserBySessionToken(ss, sessionToken);
   if (!user) {
-    return { ok: false, status: "unauthorized", message: "Phiên đăng nhập không hợp lệ hoặc đã hết hạn." };
+    return {
+      ok: false,
+      status: "unauthorized",
+      message: "Phiên đăng nhập không hợp lệ hoặc đã hết hạn.",
+    };
   }
   if (requireCsrf) {
     const csrfResult = validateCsrfToken(data, user);
@@ -5042,15 +6315,29 @@ function getAuthenticatedChatIdentity_(data, requireCsrf) {
   }
 
   const allowedEmails = [user.teamsEmail, user.personalEmail]
-    .map(function (email) { return String(email || "").trim().toLowerCase(); })
+    .map(function (email) {
+      return String(email || "")
+        .trim()
+        .toLowerCase();
+    })
     .filter(Boolean);
-  const requestedEmail = String(data.user_email || data.userEmail || "").trim().toLowerCase();
+  const requestedEmail = String(data.user_email || data.userEmail || "")
+    .trim()
+    .toLowerCase();
   if (requestedEmail && allowedEmails.indexOf(requestedEmail) === -1) {
-    return { ok: false, status: "forbidden", message: "Không có quyền truy cập lịch sử chat của tài khoản khác." };
+    return {
+      ok: false,
+      status: "forbidden",
+      message: "Không có quyền truy cập lịch sử chat của tài khoản khác.",
+    };
   }
   const ownerEmail = allowedEmails[0] || "";
   if (!ownerEmail) {
-    return { ok: false, status: "forbidden", message: "Tài khoản chưa có email định danh hợp lệ." };
+    return {
+      ok: false,
+      status: "forbidden",
+      message: "Tài khoản chưa có email định danh hợp lệ.",
+    };
   }
   return { ok: true, user: user, ownerEmail: ownerEmail };
 }
@@ -5058,25 +6345,39 @@ function getAuthenticatedChatIdentity_(data, requireCsrf) {
 function sanitizeChatThreadsForStorage_(threads) {
   if (!Array.isArray(threads)) return [];
   return threads.slice(0, 100).map(function (thread) {
-    const messages = Array.isArray(thread && thread.messages) ? thread.messages : [];
+    const messages = Array.isArray(thread && thread.messages)
+      ? thread.messages
+      : [];
     return {
       id: String((thread && thread.id) || "").slice(0, 200),
-      title: String((thread && thread.title) || "Cuộc trò chuyện").slice(0, 300),
+      title: String((thread && thread.title) || "Cuộc trò chuyện").slice(
+        0,
+        300,
+      ),
       createdAt: String((thread && thread.createdAt) || "").slice(0, 80),
       updatedAt: String((thread && thread.updatedAt) || "").slice(0, 80),
       isPinned: Boolean(thread && thread.isPinned),
       messages: messages.slice(-200).map(function (message) {
-        const content = String((message && message.content) || "").slice(0, 49000);
+        const content = String((message && message.content) || "").slice(
+          0,
+          49000,
+        );
         return {
           id: String((message && message.id) || "").slice(0, 200),
           role: message && message.role === "assistant" ? "assistant" : "user",
           content: content,
           timestamp: String((message && message.timestamp) || "").slice(0, 80),
           modelUsed: String((message && message.modelUsed) || "").slice(0, 160),
-          feedback: message && (message.feedback === "up" || message.feedback === "down") ? message.feedback : undefined,
-          attachedArtifactName: String((message && message.attachedArtifactName) || "").slice(0, 300)
+          feedback:
+            message &&
+            (message.feedback === "up" || message.feedback === "down")
+              ? message.feedback
+              : undefined,
+          attachedArtifactName: String(
+            (message && message.attachedArtifactName) || "",
+          ).slice(0, 300),
         };
-      })
+      }),
     };
   });
 }
@@ -5084,8 +6385,12 @@ function sanitizeChatThreadsForStorage_(threads) {
 function getPrivateChatHistoryFolder_() {
   const folderName = "UXMB_AI_Chat_History_Private";
   const folders = DriveApp.getFoldersByName(folderName);
-  const folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(folderName);
-  try { folder.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); } catch (sharingErr) {}
+  const folder = folders.hasNext()
+    ? folders.next()
+    : DriveApp.createFolder(folderName);
+  try {
+    folder.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
+  } catch (sharingErr) {}
   return folder;
 }
 
@@ -5093,15 +6398,24 @@ function handleSaveChatThreads(data) {
   try {
     const identity = getAuthenticatedChatIdentity_(data, true);
     if (!identity.ok) {
-      return createJsonResponse({ status: identity.status, message: identity.message });
+      return createJsonResponse({
+        status: identity.status,
+        message: identity.message,
+      });
     }
     const rawEmail = identity.ownerEmail;
     const safeEmail = rawEmail.replace(/[^a-zA-Z0-9@._-]/g, "_");
-    const rawThreads = typeof data.threads === "string" ? JSON.parse(data.threads || "[]") : data.threads;
+    const rawThreads =
+      typeof data.threads === "string"
+        ? JSON.parse(data.threads || "[]")
+        : data.threads;
     const threads = sanitizeChatThreadsForStorage_(rawThreads);
     const threadsJson = JSON.stringify(threads);
     if (threadsJson.length > 2000000) {
-      return createJsonResponse({ status: "error", message: "Lịch sử chat vượt giới hạn lưu trữ an toàn 2 MB." });
+      return createJsonResponse({
+        status: "error",
+        message: "Lịch sử chat vượt giới hạn lưu trữ an toàn 2 MB.",
+      });
     }
 
     // Chat là dữ liệu cá nhân: lưu trong folder riêng tư, không kế thừa link sharing của kho tài liệu.
@@ -5116,19 +6430,25 @@ function handleSaveChatThreads(data) {
     } else {
       file = folder.createFile(fileName, threadsJson, "application/json");
     }
-    try { file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); } catch (sharingErr) {}
+    try {
+      file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
+    } catch (sharingErr) {}
 
     // Ghi chi tiết từng tin nhắn (đầy đủ nội dung câu hỏi/trả lời) vào Sheet AI_CHAT_MESSAGES
     let messageLogStats = null;
     try {
-      const parsedForLog = Array.isArray(threads) ? threads : JSON.parse(threadsJson || "[]");
+      const parsedForLog = Array.isArray(threads)
+        ? threads
+        : JSON.parse(threadsJson || "[]");
       messageLogStats = syncChatMessagesLogSheet_(
         rawEmail,
         String(identity.user.displayName || rawEmail.split("@")[0]),
-        parsedForLog
+        parsedForLog,
       );
     } catch (logErr) {
-      console.warn("AI_CHAT_MESSAGES sheet update warning: " + logErr.toString());
+      console.warn(
+        "AI_CHAT_MESSAGES sheet update warning: " + logErr.toString(),
+      );
     }
 
     return createJsonResponse({
@@ -5137,12 +6457,12 @@ function handleSaveChatThreads(data) {
       file_id: file.getId(),
       folder_name: folder.getName(),
       message_log: messageLogStats,
-      updated_at: new Date().toISOString()
+      updated_at: new Date().toISOString(),
     });
   } catch (err) {
     return createJsonResponse({
       status: "error",
-      message: "Lỗi đồng bộ lịch sử chat: " + err.toString()
+      message: "Lỗi đồng bộ lịch sử chat: " + err.toString(),
     });
   }
 }
@@ -5156,7 +6476,19 @@ function handleSaveChatThreads(data) {
 function syncChatMessagesLogSheet_(email, displayName, threads) {
   const SHEET_NAME = "AI_CHAT_MESSAGES";
   const MAX_CELL = 49000;
-  const headers = ["Message_Id", "User_Email", "Display_Name", "Thread_Id", "Thread_Title", "Role", "Content", "Content_Length", "Model", "Message_Time", "Synced_At"];
+  const headers = [
+    "Message_Id",
+    "User_Email",
+    "Display_Name",
+    "Thread_Id",
+    "Thread_Title",
+    "Role",
+    "Content",
+    "Content_Length",
+    "Model",
+    "Message_Time",
+    "Synced_At",
+  ];
 
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -5165,11 +6497,16 @@ function syncChatMessagesLogSheet_(email, displayName, threads) {
     let sheet = ss.getSheetByName(SHEET_NAME);
     if (!sheet) {
       sheet = ss.insertSheet(SHEET_NAME);
-      sheet.getRange(1, 1, 1, headers.length).setValues([headers])
-        .setBackground("#0F172A").setFontColor("#FFFFFF").setFontWeight("bold");
+      sheet
+        .getRange(1, 1, 1, headers.length)
+        .setValues([headers])
+        .setBackground("#0F172A")
+        .setFontColor("#FFFFFF")
+        .setFontWeight("bold");
       sheet.setFrozenRows(1);
       const widths = [200, 220, 160, 200, 260, 90, 600, 110, 200, 160, 160];
-      for (let w = 0; w < widths.length; w++) sheet.setColumnWidth(w + 1, widths[w]);
+      for (let w = 0; w < widths.length; w++)
+        sheet.setColumnWidth(w + 1, widths[w]);
       sheet.getRange("G:G").setWrap(true).setVerticalAlignment("top");
       sheet.getRange("A:A").setNumberFormat("@");
       sheet.getRange("D:D").setNumberFormat("@");
@@ -5190,12 +6527,19 @@ function syncChatMessagesLogSheet_(email, displayName, threads) {
       const vals = sheet.getRange(2, 1, lastRow - 1, 7).getValues();
       for (let i = 0; i < vals.length; i++) {
         if (String(vals[i][1]).toLowerCase().trim() === email) {
-          existing[String(vals[i][0])] = { row: i + 2, content: String(vals[i][6]) };
+          existing[String(vals[i][0])] = {
+            row: i + 2,
+            content: String(vals[i][6]),
+          };
         }
       }
     }
 
-    const nowStr = Utilities.formatDate(new Date(), "Asia/Ho_Chi_Minh", "dd/MM/yyyy HH:mm:ss");
+    const nowStr = Utilities.formatDate(
+      new Date(),
+      "Asia/Ho_Chi_Minh",
+      "dd/MM/yyyy HH:mm:ss",
+    );
     const toAppend = [];
     let updated = 0;
 
@@ -5205,12 +6549,19 @@ function syncChatMessagesLogSheet_(email, displayName, threads) {
       for (let m = 0; m < th.messages.length; m++) {
         const msg = th.messages[m];
         if (!msg) continue;
-        const rawContent = typeof msg.content === "string" ? msg.content : JSON.stringify(msg.content || "");
+        const rawContent =
+          typeof msg.content === "string"
+            ? msg.content
+            : JSON.stringify(msg.content || "");
         if (!rawContent.trim()) continue;
-        const msgId = String(msg.id || (th.id + "_" + m));
+        const msgId = String(msg.id || th.id + "_" + m);
         let content = rawContent;
         if (content.length > MAX_CELL) {
-          content = content.substring(0, MAX_CELL) + "\n[...ĐÃ CẮT: bản đầy đủ " + rawContent.length + " ký tự nằm trong file Drive JSON]";
+          content =
+            content.substring(0, MAX_CELL) +
+            "\n[...ĐÃ CẮT: bản đầy đủ " +
+            rawContent.length +
+            " ký tự nằm trong file Drive JSON]";
         }
         content = safeText(content);
 
@@ -5225,7 +6576,7 @@ function syncChatMessagesLogSheet_(email, displayName, threads) {
           rawContent.length,
           String(msg.modelUsed || ""),
           String(msg.timestamp || ""),
-          nowStr
+          nowStr,
         ];
 
         const ex = existing[msgId];
@@ -5241,7 +6592,9 @@ function syncChatMessagesLogSheet_(email, displayName, threads) {
     }
 
     if (toAppend.length > 0) {
-      sheet.getRange(sheet.getLastRow() + 1, 1, toAppend.length, headers.length).setValues(toAppend);
+      sheet
+        .getRange(sheet.getLastRow() + 1, 1, toAppend.length, headers.length)
+        .setValues(toAppend);
     }
     return { appended: toAppend.length, updated: updated };
   } finally {
@@ -5256,17 +6609,24 @@ function handleGetChatThreads(data) {
   try {
     const identity = getAuthenticatedChatIdentity_(data, false);
     if (!identity.ok) {
-      return createJsonResponse({ status: identity.status, message: identity.message });
+      return createJsonResponse({
+        status: identity.status,
+        message: identity.message,
+      });
     }
     const rawEmail = identity.ownerEmail;
     const safeEmail = rawEmail.replace(/[^a-zA-Z0-9@._-]/g, "_");
-    
+
     const folder = getPrivateChatHistoryFolder_();
     const fileName = "chat_threads_" + safeEmail + ".json";
     let files = folder.getFilesByName(fileName);
 
     if (!files.hasNext()) {
-      return createJsonResponse({ status: "success", threads: [], message: "Chưa có lịch sử chat trên Drive." });
+      return createJsonResponse({
+        status: "success",
+        threads: [],
+        message: "Chưa có lịch sử chat trên Drive.",
+      });
     }
     const file = files.next();
     const content = file.getBlob().getDataAsString("UTF-8");
@@ -5275,12 +6635,12 @@ function handleGetChatThreads(data) {
     return createJsonResponse({
       status: "success",
       threads: Array.isArray(parsed) ? parsed : [],
-      updated_at: file.getLastUpdated().toISOString()
+      updated_at: file.getLastUpdated().toISOString(),
     });
   } catch (err) {
     return createJsonResponse({
       status: "error",
-      message: "Lỗi tải lịch sử chat từ Drive: " + err.toString()
+      message: "Lỗi tải lịch sử chat từ Drive: " + err.toString(),
     });
   }
 }

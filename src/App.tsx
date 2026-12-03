@@ -319,6 +319,7 @@ export default function App() {
     }
 
     const handleSessionExpired = (e: Event) => {
+      if (!getStoredSession()) return
       const customEvent = e as CustomEvent<{ message?: string }>
       const message = customEvent.detail?.message || "Phiên đăng nhập đã hết hạn. Vui lòng xác thực lại qua Teams."
       isSessionExpiredModalOpenRef.current = true
@@ -362,6 +363,7 @@ export default function App() {
   // Tự động kiểm tra và đồng bộ vai trò mới nhất từ Google Sheet USERS khi có phiên đăng nhập
   useEffect(() => {
     if (session && !session.isImpersonating && !isSessionExpiredModalOpenRef.current) {
+      if (session.loginAt && Date.now() - session.loginAt < 5000) return
       syncSessionRoleFromSheet().then((synced) => {
         if (!synced) {
           // Do not kick out directly; if expired, handleSessionExpired already handles modal

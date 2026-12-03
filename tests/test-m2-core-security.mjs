@@ -239,7 +239,7 @@ runTest("Dual session policy maintains fixed 8h for Admin and sliding 24h for st
   const content = fs.readFileSync(filePath, "utf-8")
 
   assert.ok(content.includes("SESSION_DURATION_HOURS = 8"), "Fixed duration must be 8 hours")
-  assert.ok(content.includes("SESSION_DURATION_SLIDING_HOURS = 24"), "Sliding duration must be 24 hours")
+  assert.ok(content.includes("SESSION_DURATION_SLIDING_HOURS = 72"), "Sliding duration must be 72 hours (3 days)")
   assert.ok(content.includes("INACTIVITY_LIMIT_24H_MS"), "Sliding inactivity limit must be defined")
   assert.ok(content.includes("Admin: \"fixed_8h\""), "Admin role must default to fixed_8h")
   assert.ok(content.includes("Designer: \"sliding_24h\""), "Designer role must default to sliding_24h")
