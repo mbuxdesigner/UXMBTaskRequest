@@ -43,6 +43,8 @@ import {
   reconcileMembersAfterSquadEdit,
   isWordBoundaryNameMatch,
   normalizeAllocationList,
+  PLACEHOLDER_SQUADS,
+  PLACEHOLDER_PRODUCTS,
 } from "@/lib/memberSquadSync"
 import { OpenRouterSettingsCard } from "@/components/admin/OpenRouterSettingsCard"
 import {
@@ -1933,6 +1935,16 @@ export default function QuanLyPage() {
   })
 
   const [squads, setSquads] = useState<SquadSetting[]>(() => {
+    let baseSquads: SquadSetting[] = INITIAL_SQUADS.map((s) => ({
+      ...s,
+      pos: Array.isArray(s.pos) && s.pos.length > 0
+        ? s.pos
+        : (s.leadPo ? [s.leadPo] : []),
+      businesses: Array.isArray(s.businesses) && s.businesses.length > 0
+        ? s.businesses
+        : (s.leadBusiness ? [s.leadBusiness] : []),
+    }))
+
     const saved = localStorage.getItem("mbbank_admin_squads")
     if (saved) {
       try {
@@ -1943,7 +1955,7 @@ export default function QuanLyPage() {
             INITIAL_PRODUCTS.some((p) => isSquadBelongToProduct(s, p))
           )
           if (hasMatches && parsed.length >= 20) {
-            return parsed.map((s: any) => ({
+            baseSquads = parsed.map((s: any) => ({
               ...s,
               designers: Array.isArray(s.designers) && s.designers.length > 0
                 ? s.designers
@@ -1959,15 +1971,24 @@ export default function QuanLyPage() {
         }
       } catch {}
     }
-    return INITIAL_SQUADS.map((s) => ({
-      ...s,
-      pos: Array.isArray(s.pos) && s.pos.length > 0
-        ? s.pos
-        : (s.leadPo ? [s.leadPo] : []),
-      businesses: Array.isArray(s.businesses) && s.businesses.length > 0
-        ? s.businesses
-        : (s.leadBusiness ? [s.leadBusiness] : []),
-    }))
+
+    try {
+      const rawMembers = localStorage.getItem("mbbank_admin_team") || localStorage.getItem("mbbank_team_members")
+      const rawProds = localStorage.getItem("mbbank_admin_products")
+      const cachedMembers = rawMembers
+        ? JSON.parse(rawMembers).filter((m: any) => !isMockDesigner(m?.name || m?.displayName, m?.email || m?.teamsEmail))
+        : []
+      const cachedProducts = rawProds ? JSON.parse(rawProds) : INITIAL_PRODUCTS
+      if (Array.isArray(cachedMembers) && cachedMembers.length > 0) {
+        return syncSquadsWithMembers(
+          baseSquads,
+          cachedMembers,
+          Array.isArray(cachedProducts) ? cachedProducts : INITIAL_PRODUCTS
+        )
+      }
+    } catch {}
+
+    return baseSquads
   })
 
   // Tự động khôi phục & đồng bộ nếu danh sách squads hiện tại trong cache không khớp với sản phẩm nào
@@ -2016,16 +2037,20 @@ export default function QuanLyPage() {
       }
       const startTime = Date.now()
       try {
-        const [masterRes, teamRes] = await Promise.all([
-          fetchMasterDataFromSheet().catch((err) => {
-            console.warn("Could not sync master data from sheet:", err)
-            return null
-          }),
-          fetchTeamMembersFromSheet().catch((err) => {
-            console.warn("Could not sync team members from sheet:", err)
-            return null
-          }),
-        ])
+        const masterRes = await fetchMasterDataFromSheet().catch((err) => {
+          console.warn("Could not sync master data from sheet:", err)
+          return null
+        })
+        if (!isMounted) return
+
+        const masterMembers = masterRes?.success ? masterRes.data?.team_members : null
+        const teamRes =
+          Array.isArray(masterMembers) && masterMembers.length > 0
+            ? masterMembers
+            : await fetchTeamMembersFromSheet().catch((err) => {
+                console.warn("Could not sync team members from sheet:", err)
+                return null
+              })
         if (!isMounted) return
 
         let freshProducts = products
@@ -2547,11 +2572,16 @@ export default function QuanLyPage() {
     setIsSyncingAll(true)
     const toastId = toast.loading("Đang đẩy toàn bộ cài đặt & cấu hình lên Google Sheet...")
     try {
+      const reconciledSquads = syncSquadsWithMembers(squads, teamMembers, products)
+      if (JSON.stringify(reconciledSquads) !== JSON.stringify(squads)) {
+        setSquads(reconciledSquads)
+      }
+
       // 1. Lưu LocalStorage làm dự phòng
       localStorage.setItem("mbbank_admin_team", JSON.stringify(teamMembers))
       localStorage.setItem("mbbank_team_members", JSON.stringify(teamMembers))
-      localStorage.setItem("mbbank_admin_squads", JSON.stringify(squads))
-      localStorage.setItem("ux_portal_squads_v2", JSON.stringify(squads))
+      localStorage.setItem("mbbank_admin_squads", JSON.stringify(reconciledSquads))
+      localStorage.setItem("ux_portal_squads_v2", JSON.stringify(reconciledSquads))
       localStorage.setItem("mbbank_admin_products", JSON.stringify(products))
       localStorage.setItem("ux_portal_products_v2", JSON.stringify(products))
       localStorage.setItem("mbbank_admin_phases", JSON.stringify(uxPhases))
@@ -2564,7 +2594,7 @@ export default function QuanLyPage() {
       const [resMembers, resMaster] = await Promise.all([
         syncTeamMembersToSheet(teamMembers),
         syncMasterDataToSheet({
-          squads,
+          squads: reconciledSquads,
           products,
           phases: uxPhases,
           status_rules: statusRules,
@@ -2580,7 +2610,7 @@ export default function QuanLyPage() {
 
       if (resMembers.success && resMaster.success) {
         toast.success("Đã đồng bộ toàn bộ cài đặt (Nhân sự, Squads, Sản phẩm, Quy trình, Trạng thái, Phân quyền & Logs) lên Google Sheet!")
-        logAdminAction("Đồng bộ Google Sheet", "Toàn bộ Hệ thống", `Đẩy thành công ${teamMembers.length} nhân sự, ${squads.length} squads, ${products.length} SP, ${uxPhases.length} khâu UX, ${statusRules.length} rules`, "integration")
+        logAdminAction("Đồng bộ Google Sheet", "Toàn bộ Hệ thống", `Đẩy thành công ${teamMembers.length} nhân sự, ${reconciledSquads.length} squads, ${products.length} SP, ${uxPhases.length} khâu UX, ${statusRules.length} rules`, "integration")
       } else {
         toast.warning(
           "Đã lưu nội bộ. " + (resMembers.message || "") + " " + (resMaster.message || "")
@@ -2598,12 +2628,12 @@ export default function QuanLyPage() {
     setIsPullingMasterData(true)
     const toastId = toast.loading("Đang tải toàn bộ dữ liệu & cấu hình từ Google Sheet...")
     try {
-      const [res, sheetMembers] = await Promise.all([
-        fetchMasterDataFromSheet(),
-        fetchTeamMembersFromSheet().catch(() => null),
-      ])
-      setIsPullingMasterData(false)
-      toast.dismiss(toastId)
+      const res = await fetchMasterDataFromSheet()
+      const masterMembers = res.success ? res.data?.team_members : null
+      const sheetMembers =
+        Array.isArray(masterMembers) && masterMembers.length > 0
+          ? masterMembers
+          : await fetchTeamMembersFromSheet().catch(() => null)
 
       let updatedCount = 0
 
@@ -2611,8 +2641,10 @@ export default function QuanLyPage() {
       let pulledMembers: TeamMember[] | null = null
       if (sheetMembers && Array.isArray(sheetMembers) && sheetMembers.length > 0) {
         const formatted: TeamMember[] = sheetMembers.map((m: any, idx: number) => {
-          const parsedSquads = normalizeAllocationList(m.squads ?? m.squad)
-          const parsedProducts = normalizeAllocationList(m.products ?? m.product)
+          const sqFromArr = normalizeAllocationList(m.squads, PLACEHOLDER_SQUADS)
+          const parsedSquads = sqFromArr.length > 0 ? sqFromArr : normalizeAllocationList(m.squad, PLACEHOLDER_SQUADS)
+          const prFromArr = normalizeAllocationList(m.products, PLACEHOLDER_PRODUCTS)
+          const parsedProducts = prFromArr.length > 0 ? prFromArr : normalizeAllocationList(m.product, PLACEHOLDER_PRODUCTS)
           const fallbackSq = m.role === "Admin" || m.role === "Design Owner" ? "All Squads" : "Chưa phân bổ"
           const fallbackPr = m.role === "Admin" || m.role === "Design Owner" ? "Toàn hàng" : "Chưa gán"
           return {
@@ -2687,15 +2719,18 @@ export default function QuanLyPage() {
         updatedCount++
       }
 
+      let healSyncResult: { success: boolean; message: string } | null = null
       if (
         JSON.stringify(reconciledSquads) !== JSON.stringify(rawPulledSquads) &&
         getStoredSession()?.role === "Admin"
       ) {
-        syncMasterDataToSheet({ squads: reconciledSquads, products: pulledProducts })
+        healSyncResult = await syncMasterDataToSheet({ squads: reconciledSquads, products: pulledProducts })
       }
 
       window.dispatchEvent(new Event("storage"))
       window.dispatchEvent(new CustomEvent("ux_data_refreshed"))
+      setIsPullingMasterData(false)
+      toast.dismiss(toastId)
 
       if (res.success && res.data) {
         if (Array.isArray(res.data.phases) && res.data.phases.length > 0) {
@@ -2745,7 +2780,11 @@ export default function QuanLyPage() {
           updatedCount++
         }
 
-        toast.success(`Đã tải & đồng bộ thành công toàn bộ dữ liệu từ Google Sheet về máy!`)
+        if (healSyncResult && !healSyncResult.success) {
+          toast.warning(`Đã tải dữ liệu từ Sheet vào máy, nhưng chưa lưu ngược được Squads lên Sheet: ${healSyncResult.message}`)
+        } else {
+          toast.success(`Đã tải & đồng bộ thành công toàn bộ dữ liệu từ Google Sheet về máy!`)
+        }
         logAdminAction("Tải cấu hình từ Sheet", "RAW_SETTINGS", `Đồng bộ Master Data & Nhân sự từ Cloud về thiết bị thành công`, "integration")
       } else if (updatedCount > 0) {
         toast.success(`Đã tải danh sách nhân sự từ Google Sheet về máy!`)
@@ -2766,14 +2805,15 @@ export default function QuanLyPage() {
     try {
       const activeProdNames = new Set(products.map((p) => p.name).filter(Boolean))
       const cleanSquads = squads.filter((s) => activeProdNames.has(s.productName))
-      if (cleanSquads.length !== squads.length) {
-        setSquads(cleanSquads)
+      const reconciledSquads = syncSquadsWithMembers(cleanSquads, teamMembers, products)
+      if (JSON.stringify(reconciledSquads) !== JSON.stringify(squads)) {
+        setSquads(reconciledSquads)
       }
-      localStorage.setItem("mbbank_admin_squads", JSON.stringify(cleanSquads))
-      localStorage.setItem("ux_portal_squads_v2", JSON.stringify(cleanSquads))
+      localStorage.setItem("mbbank_admin_squads", JSON.stringify(reconciledSquads))
+      localStorage.setItem("ux_portal_squads_v2", JSON.stringify(reconciledSquads))
       localStorage.setItem("mbbank_admin_products", JSON.stringify(products))
       localStorage.setItem("ux_portal_products_v2", JSON.stringify(products))
-      const res = await syncMasterDataToSheet({ squads: cleanSquads, products })
+      const res = await syncMasterDataToSheet({ squads: reconciledSquads, products })
       setIsSyncingMasterData(false)
       toast.dismiss(toastId)
       if (res.success) {

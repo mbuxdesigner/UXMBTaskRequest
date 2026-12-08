@@ -208,9 +208,30 @@ const baseSquads = [
   )
 }
 
+// 7. displayName-only members, case-insensitive roles, and CRM 8-PO reconciliation scenario
+{
+  const crmSquads = [
+    { id: "sq-sme", name: "SME", productName: "CRM", pos: ["PO1", "PO2", "PO3", "PO4", "PO5", "PO6", "PO7", "PO8"], designers: [] },
+    { id: "sq-indiv", name: "INDIV", productName: "CRM", pos: ["PO1", "PO2", "PO3", "PO4"], designers: [] },
+    { id: "sq-crm", name: "CRM", productName: "CRM", pos: ["PO1", "PO2", "PO3", "PO4"], designers: [] },
+  ]
+  const crmMembers = [
+    { displayName: "PO5", role: "po", squads: ["SME", "INDIV", "CRM"], products: ["CRM"] },
+    { displayName: "PO6", role: "Product Owner", squads: ["SME", "INDIV", "CRM"], products: ["CRM"] },
+    { displayName: "PO7", role: "PO", squads: ["SME", "INDIV", "CRM"], products: ["CRM"] },
+    { displayName: "PO8", role: "PO", squads: ["SME", "INDIV", "CRM"], products: ["CRM"] },
+    { displayName: "Biz1", role: "business", squads: ["SME"], products: ["CRM"] },
+  ]
+  const reconciled = syncSquadsWithMembers(crmSquads, crmMembers, [{ id: "p-crm", name: "CRM" }])
+  assert.equal(reconciled[0].pos.length, 8)
+  assert.equal(reconciled[1].pos.length, 8, "INDIV must receive all 4 missing POs")
+  assert.equal(reconciled[2].pos.length, 8, "CRM must receive all 4 missing POs")
+  assert.deepEqual(reconciled[0].businesses, ["Biz1"])
+}
+
 console.log("✓ memberSquadSync unit tests passed")
 
-// 7. Source contract checks
+// 8. Source contract checks
 const addModalSrc = readFileSync(new URL("../src/components/common/AddMemberModal.tsx", import.meta.url), "utf8")
 assert.match(addModalSrc, /applyMemberAllocationToSquads/, "AddMemberModal must project new member into squads")
 assert.match(addModalSrc, /syncMasterDataToSheet/, "AddMemberModal must sync updated squads to Google Sheet")
@@ -219,6 +240,8 @@ assert.match(addModalSrc, /admin_team_squads_updated/, "AddMemberModal must broa
 const quanLySrc = readFileSync(new URL("../src/pages/QuanLyPage.tsx", import.meta.url), "utf8")
 assert.match(quanLySrc, /syncSquadsWithMembers/, "QuanLyPage must reconcile pulled members into squads")
 assert.match(quanLySrc, /reconcileMembersAfterSquadEdit/, "QuanLyPage must reconcile members when editing/deleting squads")
+assert.match(quanLySrc, /healSyncResult\s*=\s*await\s+syncMasterDataToSheet/, "QuanLyPage must await self-healing syncMasterDataToSheet on pull")
+assert.match(quanLySrc, /const reconciledSquads = syncSquadsWithMembers\(squads,\s*teamMembers,\s*products\)/, "QuanLyPage must reconcile squads in handleSyncAllSettings")
 
 const otpAuthSrc = readFileSync(new URL("../src/services/otpAuthService.ts", import.meta.url), "utf8")
 assert.match(otpAuthSrc, /syncSquadsWithMembers/, "otpAuthService must reconcile squads with team_members on login bootstrap")

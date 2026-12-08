@@ -1,6 +1,7 @@
 export interface SyncableMember {
   id?: string
-  name: string
+  name?: string
+  displayName?: string
   role?: string
   squad?: string
   squads?: string[]
@@ -203,11 +204,12 @@ export function doesMemberAllocateToSquad(
 }
 
 /**
- * Map a member's role to the corresponding squad member bucket.
+ * Map a member's role to the corresponding squad member bucket (case-insensitive).
  */
 export function getSquadRoleBucket(role?: string): SquadRoleBucket {
-  if (role === "PO") return "pos"
-  if (role === "Business") return "businesses"
+  const r = String(role || "").trim().toLowerCase()
+  if (r === "po" || r.includes("product owner")) return "pos"
+  if (r === "business" || r === "biz" || r.includes("nghiệp vụ")) return "businesses"
   return "designers"
 }
 
@@ -285,7 +287,7 @@ export function applyMemberAllocationToSquads<T extends SyncableSquad>(
     products?: SyncableProduct[]
   }
 ): T[] {
-  const cleanName = (member?.name || "").trim()
+  const cleanName = (member?.name || member?.displayName || "").trim()
   const prevName = (options?.previousName || "").trim()
   const mode = options?.mode || "add"
   const namesToMatch = Array.from(new Set([cleanName, prevName].filter(Boolean)))
@@ -371,7 +373,7 @@ export function syncSquadsWithMembers<T extends SyncableSquad>(
 ): T[] {
   let current = squads.map(normalizeSquadRoleArrays)
   for (const member of members) {
-    if (!member || !(member.name || "").trim()) continue
+    if (!member || !(member.name || member.displayName || "").trim()) continue
     current = applyMemberAllocationToSquads(current, member, {
       mode: "add",
       products,
@@ -392,16 +394,18 @@ function getSquadBucketMembers(sq: SyncableSquad | null | undefined, role?: stri
 function isMemberInSquad(sq: SyncableSquad | null | undefined, member: SyncableMember): boolean {
   if (!sq) return false
   const norm = normalizeSquadRoleArrays(sq)
-  const memName = (member.name || "").trim()
+  const memName = (member.name || member.displayName || "").trim()
   if (!memName) return false
 
   const inPos = (norm.pos || []).some((n) => isWordBoundaryNameMatch(n, memName))
   const inBiz = (norm.businesses || []).some((n) => isWordBoundaryNameMatch(n, memName))
   const inDes = (norm.designers || []).some((n) => isWordBoundaryNameMatch(n, memName))
 
-  if (member.role === "PO") return inPos
-  if (member.role === "Business") return inBiz
-  if (member.role === "Designer") return inDes
+  const bucket = getSquadRoleBucket(member.role)
+  const roleLower = String(member.role || "").trim().toLowerCase()
+  if (bucket === "pos") return inPos
+  if (bucket === "businesses") return inBiz
+  if (roleLower === "designer") return inDes
   return inPos || inBiz || inDes
 }
 
@@ -422,7 +426,7 @@ export function reconcileMembersAfterSquadEdit<M extends SyncableMember>(
   const isRenamed = Boolean(nextSquad && prevName && nextName && prevName.toLowerCase() !== nextName.toLowerCase())
 
   return members.map((mem) => {
-    const memName = (mem.name || "").trim()
+    const memName = (mem.name || mem.displayName || "").trim()
     if (!memName) return mem
 
     const wasInPrev = isMemberInSquad(previousSquad, mem)
