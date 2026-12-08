@@ -28,6 +28,7 @@ import { UserAvatar } from "@/components/common/UserAvatar"
 import AddMemberModal from "@/components/common/AddMemberModal"
 import { toast } from "@/components/ui/toast"
 import { filterRequestsByRole, canRoleAccessCapability } from "@/lib/accessControl"
+import { clearUrlHash } from "@/lib/postLoginRouting"
 import {
   getRoleNavConfig,
   getNavOrderConfig,
@@ -246,7 +247,7 @@ export default function Sidebar({
     if (onLogout) {
       onLogout()
     } else {
-      window.location.hash = "#overview"
+      clearUrlHash()
       window.location.reload()
     }
   }

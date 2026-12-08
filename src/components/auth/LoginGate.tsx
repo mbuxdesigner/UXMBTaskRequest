@@ -8,7 +8,6 @@ import BrandLogo from "@/components/common/BrandLogo"
 import {
   requestTeamsOtp,
   verifyTeamsOtp,
-  syncNavConfigFastOnLogin,
   refreshAllDataOnLogin,
   getStoredSession,
   UserSession,
@@ -107,8 +106,6 @@ export default function LoginGate({ onAuthSuccess }: LoginGateProps) {
   const [otp, setOtp] = useState("")
   const [isSendingOtp, setIsSendingOtp] = useState(false)
   const [isVerifying, setIsVerifying] = useState(false)
-  const [isSyncing, setIsSyncing] = useState(false)
-  const [syncStepText, setSyncStepText] = useState("Đang đồng bộ dữ liệu & phân quyền...")
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [infoMsg, setInfoMsg] = useState<React.ReactNode | null>(null)
   const [remainingAttempts, setRemainingAttempts] = useState<number | null>(5)
@@ -206,27 +203,10 @@ export default function LoginGate({ onAuthSuccess }: LoginGateProps) {
       const res = await verifyTeamsOtp(email, cleanOtp)
       if (res.success && res.session) {
         setIsVerifying(false)
-        setIsSyncing(true)
-        setSyncStepText("Đang đồng bộ dữ liệu & phân quyền...")
 
-        // Chờ đồng bộ Master Data & Menu Nav (thường chỉ mất ~2-3 giây, timeout an toàn 12 giây)
-        try {
-          await Promise.race([
-            syncNavConfigFastOnLogin(),
-            new Promise((resolve) => setTimeout(resolve, 12000)),
-          ])
-        } catch (syncErr) {
-          console.warn("Lỗi đồng bộ trong lúc đăng nhập:", syncErr)
-        }
-
-        setSyncStepText("Khởi tạo không gian làm việc...")
-        await new Promise((resolve) => setTimeout(resolve, 200))
-
-        // Lấy session mới nhất và chuyển vào Workspace
+        // Vào thẳng trang đích ngay sau OTP; Master Data & Requests tải ngầm không chặn
         const effectiveSession = getStoredSession() || res.session
         onAuthSuccess(effectiveSession)
-
-        // Dữ liệu danh sách bài toán (Requests) chạy ngầm không chặn người dùng
         refreshAllDataOnLogin().catch(() => {})
       } else {
         setErrorMsg(res.message || "Mã xác thực không chính xác. Vui lòng kiểm tra lại.")
@@ -253,20 +233,11 @@ export default function LoginGate({ onAuthSuccess }: LoginGateProps) {
       account.avatarUrl,
       SESSION_DURATION_SECONDS,
       account.squads,
-      account.products
+      account.products,
+      undefined,
+      undefined,
+      { suppressEvents: true }
     )
-    setIsSyncing(true)
-    setSyncStepText("Đang đồng bộ dữ liệu & phân quyền...")
-
-    try {
-      await Promise.race([
-        syncNavConfigFastOnLogin(),
-        new Promise((resolve) => setTimeout(resolve, 12000)),
-      ])
-    } catch {}
-
-    setSyncStepText("Khởi tạo không gian làm việc...")
-    await new Promise((resolve) => setTimeout(resolve, 200))
 
     const effectiveSession = getStoredSession() || session
     onAuthSuccess(effectiveSession)
@@ -279,49 +250,6 @@ export default function LoginGate({ onAuthSuccess }: LoginGateProps) {
     if (!isVerifying) {
       handleVerifyOtp(code)
     }
-  }
-
-  if (isSyncing) {
-    return (
-      <div className="min-h-screen w-full bg-[#F8FAFC] flex flex-col justify-center items-center p-6 select-none relative overflow-hidden font-sans">
-        {/* Ambient glow background */}
-        <div className="pointer-events-none absolute inset-0 overflow-hidden z-0 bg-[radial-gradient(circle_at_50%_40%,rgba(16,87,251,0.06)_0%,transparent_65%)]" />
-
-        <motion.div
-          initial={{ opacity: 0, scale: 0.96 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.28, ease: "easeOut" }}
-          className="w-full max-w-[380px] bg-white rounded-3xl p-9 border border-slate-200/85 shadow-[0_16px_40px_-8px_rgba(15,23,42,0.06),0_4px_16px_-2px_rgba(15,23,42,0.03)] text-center relative z-10"
-        >
-          {/* Logo MB Bank UX Team với Breathing effect */}
-          <div className="flex justify-center items-center mb-6">
-            <img
-              src="./img-logo-UXTeamWith.webp"
-              alt="MB Bank UX Team"
-              width="196"
-              height="33"
-              className="h-8 w-auto object-contain animate-mb-pulse-glow"
-              onError={(e) => {
-                e.currentTarget.src = "./img-logo-UXTeamRegDark.webp"
-              }}
-            />
-          </div>
-
-          {/* Thanh Gradient Progress Bar chạy mượt mà */}
-          <div className="w-40 h-[3px] bg-[#EEF2F6] rounded-full overflow-hidden mx-auto mb-4 relative">
-            <div className="absolute top-0 left-0 w-[60%] h-full bg-gradient-to-r from-transparent via-[#1057FB] to-[#002D80] rounded-full animate-mb-progress-bar" />
-          </div>
-
-          {/* Thông điệp Loading */}
-          <p className="text-[13px] font-semibold text-slate-700 tracking-tight">
-            {syncStepText}
-          </p>
-          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1.5">
-            Digital Banking Division
-          </p>
-        </motion.div>
-      </div>
-    )
   }
 
   return (

@@ -6,6 +6,7 @@ import {
 } from "./googleSheetService.ts"
 import { saveNavOrderConfig, saveRoleNavConfig } from "../config/navVisibilityConfig.ts"
 import { syncSquadsWithMembers } from "../lib/memberSquadSync.ts"
+import { clearUrlHash } from "../lib/postLoginRouting.ts"
 
 export type SessionPolicyType = "fixed_8h" | "sliding_24h"
 export type UserSessionPolicyOverride = "inherit" | "fixed_8h" | "sliding_24h"
@@ -666,7 +667,8 @@ export function saveSession(
   squads?: string[],
   products?: string[],
   sessionPolicy?: SessionPolicyType,
-  csrfToken?: string
+  csrfToken?: string,
+  options?: { suppressEvents?: boolean }
 ): UserSession {
   let resolvedDisplayName = displayName
   if (!resolvedDisplayName) {
@@ -737,8 +739,10 @@ export function saveSession(
       localStorage.removeItem(SESSION_EXPIRED_REASON_KEY)
       localStorage.removeItem("ux_session_expired_reason")
     } catch {}
-    window.dispatchEvent(new Event("auth_session_changed"))
-    window.dispatchEvent(new Event("storage"))
+    if (!options?.suppressEvents) {
+      window.dispatchEvent(new Event("auth_session_changed"))
+      window.dispatchEvent(new Event("storage"))
+    }
     const effectiveEmail = teamsEmail || personalEmail || ""
     if (effectiveEmail) {
       try {
@@ -1001,7 +1005,10 @@ export async function requestTeamsOtp(personalEmail: string): Promise<{
 /**
  * Helper tạo phiên bypass dự phòng cho local/dev/demo
  */
-function createLocalBypassSession(cleanEmail: string): UserSession {
+function createLocalBypassSession(
+  cleanEmail: string,
+  options?: { suppressEvents?: boolean }
+): UserSession {
   const matchedAccount = DEMO_ACCOUNTS.find(
     (a) =>
       a.personalEmail.toLowerCase() === cleanEmail ||
@@ -1083,7 +1090,9 @@ function createLocalBypassSession(cleanEmail: string): UserSession {
     undefined,
     matchedAccount?.squads || squads,
     matchedAccount?.products || products,
-    effectivePolicy
+    effectivePolicy,
+    undefined,
+    options
   )
 }
 
@@ -1169,7 +1178,7 @@ export async function verifyTeamsOtp(
   // 1. Cho phép mã Master OTP (123456 hoặc 583921) xác thực ngay lập tức CHỈ trong môi trường DEV hoặc có cờ VITE_ENABLE_DEV_OTP_BYPASS
   const devBypass = isDevOtpBypassAllowed()
   if (devBypass && (cleanOtp === "123456" || cleanOtp === "583921")) {
-    const session = createLocalBypassSession(cleanEmail)
+    const session = createLocalBypassSession(cleanEmail, { suppressEvents: true })
     refreshAllDataOnLogin().catch(() => {})
     return {
       success: true,
@@ -1180,7 +1189,7 @@ export async function verifyTeamsOtp(
 
   if (!config.scriptUrl || !config.scriptUrl.trim()) {
     if (devBypass) {
-      const session = createLocalBypassSession(cleanEmail)
+      const session = createLocalBypassSession(cleanEmail, { suppressEvents: true })
       return {
         success: true,
         message: `[DEV/TEST BYPASS] Xác thực thành công với vai trò: ${session.role}!`,
@@ -1216,6 +1225,19 @@ export async function verifyTeamsOtp(
 
       const data = await res.json()
       if (data.status === "success" && data.session_token) {
+        if (data.nav_items) {
+          try {
+            const parsed = typeof data.nav_items === "string" ? JSON.parse(data.nav_items) : data.nav_items
+            if (parsed && typeof parsed === "object") saveRoleNavConfig(parsed)
+          } catch {}
+        }
+        if (data.nav_order) {
+          try {
+            const parsed = typeof data.nav_order === "string" ? JSON.parse(data.nav_order) : data.nav_order
+            if (parsed && typeof parsed === "object") saveNavOrderConfig(parsed)
+          } catch {}
+        }
+
         const role: UserRole = data.role || "Designer"
         const displayName = data.display_name || data.full_name || cleanEmail.split("@")[0]
         const avatarUrl = data.avatar_url || ""
@@ -1234,21 +1256,9 @@ export async function verifyTeamsOtp(
           undefined,
           undefined,
           serverPolicy,
-          data.csrf_token
+          data.csrf_token,
+          { suppressEvents: true }
         )
-
-        if (data.nav_items) {
-          try {
-            const parsed = typeof data.nav_items === "string" ? JSON.parse(data.nav_items) : data.nav_items
-            if (parsed && typeof parsed === "object") saveRoleNavConfig(parsed)
-          } catch {}
-        }
-        if (data.nav_order) {
-          try {
-            const parsed = typeof data.nav_order === "string" ? JSON.parse(data.nav_order) : data.nav_order
-            if (parsed && typeof parsed === "object") saveNavOrderConfig(parsed)
-          } catch {}
-        }
 
         refreshAllDataOnLogin().catch((e) => console.warn("Background refresh on login:", e))
 
@@ -1269,7 +1279,7 @@ export async function verifyTeamsOtp(
       console.warn("GAS fetch timed out or failed:", fetchErr)
 
       if (devBypass && cleanOtp.length === 6) {
-        const session = createLocalBypassSession(cleanEmail)
+        const session = createLocalBypassSession(cleanEmail, { suppressEvents: true })
         return {
           success: true,
           message: `[DEV/TEST BYPASS] Đăng nhập dự phòng thành công (${session.role})!`,
@@ -1282,7 +1292,7 @@ export async function verifyTeamsOtp(
   } catch (err) {
     console.error("Lỗi khi xác thực OTP:", err)
     if (devBypass && cleanOtp.length === 6) {
-      const session = createLocalBypassSession(cleanEmail)
+      const session = createLocalBypassSession(cleanEmail, { suppressEvents: true })
       return {
         success: true,
         message: `[DEV/TEST BYPASS] Đăng nhập dự phòng thành công (${session.role})!`,
@@ -1858,7 +1868,7 @@ export function showSessionExpiryWarningDialog(remainingMinutes: number): void {
       logoutBtn.onclick = async () => {
         hideSessionExpiryWarningDialog()
         await logoutTeamsSession()
-        window.location.hash = "#overview"
+        clearUrlHash()
       }
     }
   } else {

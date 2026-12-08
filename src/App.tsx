@@ -52,6 +52,12 @@ import { getRoleNavConfig, DEFAULT_ROLE_NAV_CONFIG } from "@/config/navVisibilit
 import { canRoleAccessCapability } from "@/lib/accessControl"
 import type { UserRole } from "./data/mockData"
 import { importWithChunkRecovery } from "@/lib/chunkLoadRecovery"
+import {
+  clearUrlHash,
+  parseHashRoute,
+  resolvePostLoginRoute,
+  type RoutablePage,
+} from "@/lib/postLoginRouting"
 
 const loadTongQuanPage = () => importWithChunkRecovery(() => import("./pages/TongQuanPage"))
 const loadCreateRequestPage = () => importWithChunkRecovery(() => import("./pages/CreateRequestPage"))
@@ -141,6 +147,7 @@ function PageLoadingSkeleton({ page }: { page: Page }) {
 
 export default function App() {
   const [session, setSession] = useState<UserSession | null>(getStoredSession())
+  const prevSessionRef = useRef<UserSession | null>(session)
 
   // Rehydrate cloud-backed admin configuration on every browser/device.
   // localStorage is origin- and device-specific, so it cannot be the source
@@ -179,28 +186,14 @@ export default function App() {
 
   const [page, setPage] = useState<Page>(() => {
     const s = getStoredSession()
-    const rawHashStr = window.location.hash.replace(/^#/, "").split("?")[0]
-    const rawHash = (rawHashStr === "planner" ? "calendar" : rawHashStr) as Page
-    const validPages: Page[] = ["track", "overview", "create", "test", "compressor", "manage", "ia", "calendar", "aichat"]
-
-    const role = (s?.role || "").toLowerCase().trim()
-    const isPlannerRole =
-      role === "designer" ||
-      role === "design owner" ||
-      role === "designer owner" ||
-      role === "admin"
-
-    const defaultPage: Page = isPlannerRole
-      ? (s?.role && isPageAllowedForRole("calendar", s.role) ? "calendar" : "overview")
-      : (s?.role && isPageAllowedForRole("overview", s.role) ? "overview" : "track")
-
-    const targetPage = validPages.includes(rawHash) ? rawHash : defaultPage
-
-    if (s?.role && !isPageAllowedForRole(targetPage, s.role)) {
-      return isPageAllowedForRole("track", s.role) ? "track" : "create"
+    if (s?.role) {
+      return resolvePostLoginRoute({
+        role: s.role,
+        rawHash: window.location.hash,
+        isPageAllowed: (p: RoutablePage) => isPageAllowedForRole(p, s.role),
+      }).page
     }
-
-    return targetPage
+    return parseHashRoute(window.location.hash).page || "overview"
   })
 
   const toggleSidebarCollapse = () => {
@@ -236,16 +229,6 @@ export default function App() {
       window.removeEventListener("rbac_permissions_changed", handleNavChange)
     }
   }, [])
-
-  // Tự động chuyển về trang hợp lệ nếu vai trò hiện tại không được cấp quyền xem trang đang đứng
-  useEffect(() => {
-    const userRole = session?.role
-    if (userRole && !isPageAllowedForRole(page, userRole)) {
-      const fallback = isPageAllowedForRole("track", userRole) ? "track" : "create"
-      setPage(fallback)
-      window.location.hash = `#${fallback}`
-    }
-  }, [session?.role, page, navVersion])
 
   // Đồng bộ tiêu đề trang (Document Title) theo từng ngữ cảnh nghiệp vụ
 
@@ -295,27 +278,61 @@ export default function App() {
     }
   }, [])
 
+  const enterAuthenticatedApp = (newSession: UserSession) => {
+    const route = resolvePostLoginRoute({
+      role: newSession.role,
+      rawHash: window.location.hash,
+      isPageAllowed: (p: RoutablePage) => isPageAllowedForRole(p, newSession.role),
+    })
+
+    isSessionExpiredModalOpenRef.current = false
+    setSessionExpiredState({ open: false, message: "" })
+    try {
+      sessionStorage.removeItem("ux_session_expired_reason")
+      localStorage.removeItem("ux_session_expired_reason")
+    } catch {}
+
+    prevSessionRef.current = newSession
+    setSession(newSession)
+    setPage(route.page)
+
+    if (window.location.hash !== route.hash) {
+      window.location.hash = route.hash
+    }
+  }
+
   // Lắng nghe sự kiện thay đổi phiên (Đăng nhập / Đăng xuất)
   useEffect(() => {
     const handleAuthChange = () => {
       const current = getStoredSession()
       if (!current) {
         // Đã đăng xuất: lập tức dọn cờ hết hạn phiên và đưa về LoginGate
+        prevSessionRef.current = null
         isSessionExpiredModalOpenRef.current = false
         setSessionExpiredState({ open: false, message: "" })
         setSession(null)
         return
       }
 
-      // Đã đăng nhập mới hoặc phiên hợp lệ được làm mới
+      if (!prevSessionRef.current) {
+        // Đăng nhập mới (VD: từ tab khác khi tab này đang ở LoginGate)
+        enterAuthenticatedApp(current)
+        return
+      }
+
+      // Đã đăng nhập sẵn — chỉ cập nhật session, tuyệt đối không nhảy trang ngoài kiểm tra quyền
+      prevSessionRef.current = current
       isSessionExpiredModalOpenRef.current = false
       setSessionExpiredState({ open: false, message: "" })
       setSession(current)
-      if (current?.role && !isPageAllowedForRole(page, current.role)) {
-        const fallback = isPageAllowedForRole("track", current.role) ? "track" : "create"
-        setPage(fallback)
-        window.location.hash = `#${fallback}`
-      }
+      setPage((prevPage) => {
+        if (current.role && !isPageAllowedForRole(prevPage, current.role)) {
+          const fallback = isPageAllowedForRole("track", current.role) ? "track" : "create"
+          window.location.hash = `#${fallback}`
+          return fallback
+        }
+        return prevPage
+      })
     }
 
     const handleSessionExpired = (e: Event) => {
@@ -384,12 +401,16 @@ export default function App() {
       const current = getStoredSession()
 
       if (hash === "manage" || hash === "admin") {
-        // Chỉ tài khoản có vai trò Admin mới được phép vào trang quản trị hệ thống
+        // Khi chưa đăng nhập, giữ nguyên hash (VD #manage?tab=users) để sau khi Admin login đi thẳng vào đúng link
+        if (!current) {
+          return
+        }
 
-        if (!current || current.role !== "Admin") {
-          const fallback: Page = isPageAllowedForRole("overview", current?.role)
+        // Chỉ tài khoản có vai trò Admin mới được phép vào trang quản trị hệ thống
+        if (current.role !== "Admin") {
+          const fallback: Page = isPageAllowedForRole("overview", current.role)
             ? "overview"
-            : (isPageAllowedForRole("track", current?.role) ? "track" : "create")
+            : (isPageAllowedForRole("track", current.role) ? "track" : "create")
 
           setPage((prev) => (prev !== fallback ? fallback : prev))
           window.location.hash = `#${fallback}`
@@ -480,9 +501,9 @@ export default function App() {
       localStorage.removeItem("ux_session_expired_reason")
     } catch {}
     await logoutTeamsSession()
+    prevSessionRef.current = null
     setSession(null)
-    setPage("overview")
-    window.location.hash = "#overview"
+    clearUrlHash()
   }
 
   // NẾU CHƯA ĐĂNG NHẬP HOẶC HẾT HẠN PHIÊN -> HIỂN THỊ MÀN HÌNH LOGIN GATE
@@ -492,31 +513,8 @@ export default function App() {
       <MotionConfig reducedMotion="never">
         <LoginGate
           onAuthSuccess={(newSession) => {
-            isSessionExpiredModalOpenRef.current = false
-            setSessionExpiredState({ open: false, message: "" })
-            try {
-              sessionStorage.removeItem("ux_session_expired_reason")
-              localStorage.removeItem("ux_session_expired_reason")
-            } catch {}
-            setSession(newSession)
-
-            // Điều hướng tự động sau đăng nhập:
-            // Designer / Design Owner / Admin đăng nhập xong auto vào Planner (#calendar)
-            // Các role khác (PO, Business, ...) auto vào Overview (#overview)
-            const role = (newSession.role || "").toLowerCase().trim()
-            const isPlannerRole =
-              role === "designer" ||
-              role === "design owner" ||
-              role === "designer owner" ||
-              role === "admin"
-
-            const defaultPage: Page = isPlannerRole
-              ? (isPageAllowedForRole("calendar", newSession.role) ? "calendar" : "overview")
-              : (isPageAllowedForRole("overview", newSession.role) ? "overview" : "track")
-
-            setPage(defaultPage)
-
-            window.location.hash = `#${defaultPage}`
+            enterAuthenticatedApp(newSession)
+            window.dispatchEvent(new Event("auth_session_changed"))
           }}
         />
       </MotionConfig>
@@ -531,6 +529,7 @@ export default function App() {
       localStorage.removeItem("ux_session_expired_reason")
     } catch {}
     clearSession()
+    prevSessionRef.current = null
     setSession(null)
   }
 
