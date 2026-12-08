@@ -30,6 +30,7 @@ import { toast } from "@/components/ui/toast"
 import { dispatchNotification } from "@/services/notificationService"
 import { updateTaskProgress } from "../../api/api"
 import { canUserAccessRequest, isUserInViewers, normalizeVietnameseString } from "@/lib/accessControl"
+import { getTaskMutationSeq, isTaskMutationBusy } from "@/lib/taskMutationQueue"
 import { capitalizeFirstLetter, sortMembersByVietnameseName } from "@/lib/utils"
 import { DropdownMenu, DropdownOption } from "@/components/reui/dropdown-menu"
 import { Stepper, Step, type StepDef, type StepStatus } from "@/components/reui/stepper"
@@ -583,7 +584,10 @@ export default function RequestDetail({
   }
   const request = rawRequest || lastValidRequestRef.current
 
+  const closeDropdownRef = useRef<() => void>(() => {})
+
   const handleDismiss = useCallback(() => {
+    closeDropdownRef.current()
     onClose?.()
     onBack?.()
   }, [onClose, onBack])
@@ -636,8 +640,21 @@ export default function RequestDetail({
   })
   const [viewerSearchQuery, setViewerSearchQuery] = useState<string>("")
   const [, setRequirementUpdateTick] = useState(0)
+  const prevRequestIdRef = useRef<string | undefined>(request?.request_id)
+  const localAssigneeRef = useRef<string>(localAssignee)
+  localAssigneeRef.current = localAssignee
+  const localViewersRef = useRef<string[]>(localViewers)
+  localViewersRef.current = localViewers
+  const assigneeSnapshotRef = useRef<string[] | null>(null)
+  const viewersSnapshotRef = useRef<string[] | null>(null)
 
   useEffect(() => {
+    const isSameRequest = Boolean(request?.request_id && request.request_id === prevRequestIdRef.current)
+    prevRequestIdRef.current = request?.request_id
+    if (isSameRequest && request?.request_id && isTaskMutationBusy(request.request_id)) {
+      return
+    }
+
     setLocalAssignee(request?.assigned_designer || (request?.ux_owner && request.ux_owner !== "Chưa phân công" && request.ux_owner !== "Đang phân công" ? request.ux_owner : "") || "")
     setLocalSquad(request?.squad_name || request?.preferred_squad || "")
     setLocalProduct(request?.product || "")
@@ -721,56 +738,56 @@ export default function RequestDetail({
 
     // 2. Kích hoạt Smart Adaptive Poller khi đang mở Drawer
     startTaskActivePolling(request.request_id, async (id) => {
+      if (isTaskMutationBusy(id)) return
+      const seqBefore = getTaskMutationSeq(id)
       setIsLiveSyncing(true)
       try {
         const fresh = await fetchSingleTaskUpdate(id)
-        if (fresh) {
-          setLiveSyncTime("Vừa xong")
-          if (fresh.title) request.title = fresh.title
-          if (fresh.nickname !== undefined) request.nickname = fresh.nickname
-          if (fresh.description !== undefined) request.description = fresh.description
-          if (fresh.deliverables) request.deliverables = fresh.deliverables
-          if (fresh.current_phase) request.current_phase = fresh.current_phase
-          if (fresh.status) request.status = fresh.status
-          if (typeof fresh.progress === "number") request.progress = fresh.progress
-          if (fresh.assigned_designer !== undefined) {
-            request.assigned_designer = fresh.assigned_designer
-            setLocalAssignee(fresh.assigned_designer)
-          }
-          if (fresh.priority) {
-            request.priority = fresh.priority
-            setCurrentPriority(fresh.priority)
-          }
-          if (fresh.design_deadline !== undefined) {
-            request.design_deadline = fresh.design_deadline
-            setCustomDeadline(fresh.design_deadline || "")
-          }
-          if (fresh.product) {
-            request.product = fresh.product
-            setLocalProduct(fresh.product)
-          }
-          if (fresh.squad_name) {
-            request.squad_name = fresh.squad_name
-            setLocalSquad(fresh.squad_name)
-          }
-          if (Array.isArray(fresh.task_updates)) {
-            request.task_updates = fresh.task_updates
-          }
-          if (Array.isArray(fresh.viewers)) {
-            if (fresh.viewers.length > 0) {
-              request.viewers = fresh.viewers
-              setLocalViewers(fresh.viewers)
-              saveStoredTaskViewers(request.request_id, fresh.viewers)
-            } else {
-              const stored = getStoredTaskViewers(request.request_id)
-              if (stored.length > 0) {
-                request.viewers = stored
-                setLocalViewers(stored)
-              }
-            }
-          }
-          setRequirementUpdateTick((c) => c + 1)
+        if (!fresh || isTaskMutationBusy(id) || getTaskMutationSeq(id) !== seqBefore) {
+          return
         }
+        setLiveSyncTime("Vừa xong")
+        if (fresh.title) request.title = fresh.title
+        if (fresh.nickname !== undefined) request.nickname = fresh.nickname
+        if (fresh.description !== undefined) request.description = fresh.description
+        if (fresh.deliverables) request.deliverables = fresh.deliverables
+        if (fresh.current_phase) request.current_phase = fresh.current_phase
+        if (fresh.status) request.status = fresh.status
+        if (typeof fresh.progress === "number") request.progress = fresh.progress
+        if (fresh.assigned_designer !== undefined) {
+          request.assigned_designer = fresh.assigned_designer
+          setLocalAssignee(fresh.assigned_designer)
+        }
+        if (fresh.priority) {
+          request.priority = fresh.priority
+          setCurrentPriority(fresh.priority)
+        }
+        if (fresh.design_deadline !== undefined) {
+          request.design_deadline = fresh.design_deadline
+          setCustomDeadline(fresh.design_deadline || "")
+        }
+        if (fresh.product) {
+          request.product = fresh.product
+          setLocalProduct(fresh.product)
+        }
+        if (fresh.squad_name) {
+          request.squad_name = fresh.squad_name
+          setLocalSquad(fresh.squad_name)
+        }
+        if (Array.isArray(fresh.task_updates)) {
+          request.task_updates = fresh.task_updates
+        }
+        if (Array.isArray(fresh.viewers)) {
+          if (fresh.viewers.length > 0) {
+            request.viewers = fresh.viewers
+            setLocalViewers(fresh.viewers)
+            saveStoredTaskViewers(request.request_id, fresh.viewers)
+          } else if (localViewersRef.current.length === 0) {
+            request.viewers = []
+            setLocalViewers([])
+          }
+        }
+        setRequirementUpdateTick((c) => c + 1)
       } finally {
         setTimeout(() => setIsLiveSyncing(false), 600)
       }
@@ -1580,29 +1597,15 @@ export default function RequestDetail({
     return false
   }
 
-  const handleSaveViewers = async (nextViewers: string[]) => {
+  const handleSaveViewers = useCallback(async (nextViewers: string[]) => {
     if (!request) return
-    const prevViewers = [...localViewers]
+    const prevViewers = [...(Array.isArray(request.viewers) ? request.viewers : localViewersRef.current)]
     const uniqueViewers = Array.from(new Set(nextViewers.map((v) => v.trim()).filter(Boolean)))
     setLocalViewers(uniqueViewers)
     request.viewers = uniqueViewers
 
-    // 1. Cập nhật persistent task viewers store và cache LocalStorage tức thì
+    // 1. Cập nhật persistent task viewers store tức thì
     saveStoredTaskViewers(request.request_id, uniqueViewers)
-    try {
-      const cached = localStorage.getItem("ux_portal_real_requests")
-      if (cached) {
-        const list: UXRequest[] = JSON.parse(cached)
-        const updated = list.map((r) =>
-          r.request_id === request.request_id
-            ? { ...r, viewers: uniqueViewers }
-            : r
-        )
-        localStorage.setItem("ux_portal_real_requests", JSON.stringify(updated))
-      }
-    } catch (e) {
-      console.warn("Could not cache viewers locally:", e)
-    }
 
     // 2. Tìm danh sách viewer mới được thêm vào và dispatch thông báo
     const addedViewers = uniqueViewers.filter(
@@ -1639,17 +1642,28 @@ export default function RequestDetail({
         assigned_designer: request.assigned_designer,
         viewers: uniqueViewers,
         is_comment: false,
+        coalesce_key: "viewers",
       })
+      if (res.superseded) return
       setRequirementUpdateTick((c) => c + 1)
       if (res.success) {
         toast.success("Đã cập nhật danh sách Người theo dõi!")
+        onUpdated?.()
       } else {
-        toast.warning(res.message || "Đã lưu Người theo dõi trên máy bạn!")
+        setLocalViewers(prevViewers)
+        request.viewers = prevViewers
+        saveStoredTaskViewers(request.request_id, prevViewers)
+        setRequirementUpdateTick((c) => c + 1)
+        toast.error("Không thể lưu danh sách Người theo dõi", res.message)
       }
     } catch (err) {
+      setLocalViewers(prevViewers)
+      request.viewers = prevViewers
+      saveStoredTaskViewers(request.request_id, prevViewers)
+      setRequirementUpdateTick((c) => c + 1)
       toast.error("Lỗi khi lưu danh sách Người theo dõi", String(err))
     }
-  }
+  }, [request, session, onUpdated])
 
   const handleToggleViewer = (target: { name: string; email?: string } | string) => {
     const member = typeof target === "string"
@@ -1658,28 +1672,37 @@ export default function RequestDetail({
     const cleanName = member.name.trim()
     if (!cleanName) return
 
-    const isExisting = localViewers.some((v) => isMemberMatchViewer(member, v) || v.toLowerCase() === cleanName.toLowerCase())
+    const currentList = localViewersRef.current
+    const isExisting = currentList.some((v) => isMemberMatchViewer(member, v) || v.toLowerCase() === cleanName.toLowerCase())
     const next = isExisting
-      ? localViewers.filter((v) => !isMemberMatchViewer(member, v) && v.toLowerCase() !== cleanName.toLowerCase())
-      : [...localViewers, cleanName]
-    handleSaveViewers(next)
+      ? currentList.filter((v) => !isMemberMatchViewer(member, v) && v.toLowerCase() !== cleanName.toLowerCase())
+      : [...currentList, cleanName]
+    if (openDropdown === "viewers") {
+      setLocalViewers(next)
+      return
+    }
+    void handleSaveViewers(next)
   }
 
   const handleRemoveViewer = (viewerIdentifier: string) => {
     const clean = viewerIdentifier.trim()
     if (!clean) return
     const member = availableViewerMembers.find((m) => isMemberMatchViewer(m, clean) || m.name === clean)
-    const next = localViewers.filter((v) => {
+    const next = localViewersRef.current.filter((v) => {
       if (v === clean || v.toLowerCase() === clean.toLowerCase()) return false
       if (member && isMemberMatchViewer(member, v)) return false
       if (isMemberMatchViewer({ name: clean }, v)) return false
       return true
     })
-    handleSaveViewers(next)
+    void handleSaveViewers(next)
   }
 
   const handleClearViewers = () => {
-    handleSaveViewers([])
+    if (openDropdown === "viewers") {
+      setLocalViewers([])
+      return
+    }
+    void handleSaveViewers([])
   }
 
   // Tách Viewers thành 2 nhóm: Nhân sự phụ trách Squad và Nhân sự khác (ngoài Squad) ĐỒNG BỘ 100% như Assignees
@@ -2382,6 +2405,7 @@ export default function RequestDetail({
 
   const handleSaveDeadline = async (formatted: string) => {
     if (!request) return
+    const prevDeadline = request.design_deadline || ""
     setCustomDeadline(formatted)
     setOpenDropdown(null)
     request.design_deadline = formatted
@@ -2411,21 +2435,6 @@ export default function RequestDetail({
     }
     setOptimisticUpdates((prev) => [...prev, optRecord])
 
-    try {
-      const cached = localStorage.getItem("ux_portal_real_requests")
-      if (cached) {
-        const list: UXRequest[] = JSON.parse(cached)
-        const updated = list.map((r) =>
-          r.request_id === request.request_id
-            ? { ...r, design_deadline: formatted }
-            : r
-        )
-        localStorage.setItem("ux_portal_real_requests", JSON.stringify(updated))
-      }
-    } catch (e) {
-      console.warn("Could not cache updated deadline in localStorage", e)
-    }
-
     const toastId = toast.loading(`Đang cập nhật ${actionLabel}...`)
     try {
       const res = await updateTaskProgress(request.request_id, {
@@ -2436,19 +2445,29 @@ export default function RequestDetail({
         assigned_designer: request.assigned_designer,
         design_deadline: formatted,
         is_comment: false,
+        coalesce_key: "deadline",
       })
+      if (res.superseded) {
+        toast.dismiss(toastId)
+        return
+      }
       setRequirementUpdateTick((c) => c + 1)
       if (res.success) {
         toast.success(formatted ? `Đã cập nhật ${actionLabel}: ${formatted}` : `Đã gỡ bỏ ${actionLabel}!`, undefined, { id: toastId })
         if (onUpdated) onUpdated()
       } else {
-        toast.warning(res.message || `Đã cập nhật ${actionLabel}: ${formatted}`, undefined, { id: toastId })
-        if (onUpdated) onUpdated()
+        request.design_deadline = prevDeadline
+        setCustomDeadline(prevDeadline)
+        setOptimisticUpdates((prev) => prev.filter((u) => u.id !== optRecord.id))
+        setRequirementUpdateTick((c) => c + 1)
+        toast.error(`Không thể cập nhật ${actionLabel}`, res.message, { id: toastId })
       }
     } catch {
+      request.design_deadline = prevDeadline
+      setCustomDeadline(prevDeadline)
+      setOptimisticUpdates((prev) => prev.filter((u) => u.id !== optRecord.id))
       setRequirementUpdateTick((c) => c + 1)
-      toast.success(formatted ? `Đã cập nhật ${actionLabel}: ${formatted}` : `Đã gỡ bỏ ${actionLabel}!`, undefined, { id: toastId })
-      if (onUpdated) onUpdated()
+      toast.error(`Lỗi khi cập nhật ${actionLabel}`, undefined, { id: toastId })
     }
   }
 
@@ -2542,7 +2561,7 @@ export default function RequestDetail({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (openDropdown) {
-          setOpenDropdown(null)
+          closeDropdownRef.current()
           return
         }
         if (!isUpdateModalOpen && !showAddDeliverableModal) {
@@ -2657,8 +2676,10 @@ export default function RequestDetail({
     }
   }
 
-  const handleSaveAssignees = async (nextList: string[]) => {
+  const handleSaveAssignees = useCallback(async (nextList: string[]) => {
     if (!request) return
+    const prevAssignee = request.assigned_designer || ""
+    const prevUxOwner = request.ux_owner || "Chưa phân công"
     const uniqueList = Array.from(new Set(nextList.map((s) => s.trim()).filter(Boolean)))
     const targetName = uniqueList.join(", ")
     const targetLabel = targetName || "Chưa phân công"
@@ -2669,22 +2690,6 @@ export default function RequestDetail({
     request.assigned_designer = targetName
     request.ux_owner = targetName || "Chưa phân công"
 
-    // 2. Ghi nhận ngay vào cache LocalStorage để bảng/kanban/grid đồng bộ tức thì
-    try {
-      const cached = localStorage.getItem("ux_portal_real_requests")
-      if (cached) {
-        const list: UXRequest[] = JSON.parse(cached)
-        const updated = list.map((r) =>
-          r.request_id === request.request_id
-            ? { ...r, assigned_designer: targetName, ux_owner: targetName || "Chưa phân công" }
-            : r
-        )
-        localStorage.setItem("ux_portal_real_requests", JSON.stringify(updated))
-      }
-    } catch (e) {
-      console.warn("Could not optimistically update cache:", e)
-    }
-
     try {
       const res = await updateTaskProgress(request.request_id, {
         new_phase: request.current_phase,
@@ -2693,7 +2698,12 @@ export default function RequestDetail({
         note: targetName ? `Phân công công việc cho: ${targetName}` : "Gỡ bỏ phân công nhân sự (để trống)",
         assigned_designer: targetName,
         is_comment: false,
+        coalesce_key: "assignees",
       })
+      if (res.superseded) {
+        toast.dismiss(toastId)
+        return
+      }
       setRequirementUpdateTick((c) => c + 1)
       if (res.success) {
         toast.success(`Đã cập nhật phân công: ${targetLabel}!`, undefined, { id: toastId })
@@ -2706,34 +2716,103 @@ export default function RequestDetail({
           recipient: targetName ? `${targetName} & ${resolvedRequester.name || "PO"}` : undefined,
           targetRole: "Designer",
           showToast: false,
-          viewers: localViewers,
+          viewers: localViewersRef.current,
         })
         if (onUpdated) onUpdated()
       } else {
-        toast.warning(res.message || "Đã lưu phân công trên giao diện máy bạn!", undefined, { id: toastId })
-        if (onUpdated) onUpdated()
+        setLocalAssignee(prevAssignee)
+        request.assigned_designer = prevAssignee
+        request.ux_owner = prevUxOwner
+        setRequirementUpdateTick((c) => c + 1)
+        toast.error("Không thể cập nhật phân công", res.message, { id: toastId })
       }
     } catch {
+      setLocalAssignee(prevAssignee)
+      request.assigned_designer = prevAssignee
+      request.ux_owner = prevUxOwner
       setRequirementUpdateTick((c) => c + 1)
-      toast.success(`Đã cập nhật phân công: ${targetLabel}!`, undefined, { id: toastId })
-      if (onUpdated) onUpdated()
+      toast.error("Lỗi khi cập nhật phân công", undefined, { id: toastId })
     }
-  }
+  }, [request, resolvedRequester.name, onUpdated])
+
+  const normalizeNameListForDiff = (list: string[]): string =>
+    Array.from(new Set(list.map((s) => s.trim().toLowerCase()).filter(Boolean)))
+      .sort()
+      .join("|")
+
+  const commitPendingPopoverDrafts = useCallback((closingDropdown: string | null) => {
+    if (closingDropdown === "assignee" && assigneeSnapshotRef.current !== null) {
+      const currentAssignees = (localAssigneeRef.current || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => s && s !== "Chưa phân công" && s !== "Đang phân công")
+      const changed =
+        normalizeNameListForDiff(currentAssignees) !==
+        normalizeNameListForDiff(assigneeSnapshotRef.current)
+      assigneeSnapshotRef.current = null
+      if (changed) {
+        void handleSaveAssignees(currentAssignees)
+      }
+    }
+    if (closingDropdown === "viewers" && viewersSnapshotRef.current !== null) {
+      const currentViewers = localViewersRef.current
+      const changed =
+        normalizeNameListForDiff(currentViewers) !==
+        normalizeNameListForDiff(viewersSnapshotRef.current)
+      viewersSnapshotRef.current = null
+      if (changed) {
+        void handleSaveViewers(currentViewers)
+      }
+    }
+  }, [handleSaveAssignees, handleSaveViewers])
+
+  const closeDropdown = useCallback(() => {
+    commitPendingPopoverDrafts(openDropdown)
+    setOpenDropdown(null)
+  }, [commitPendingPopoverDrafts, openDropdown])
+  closeDropdownRef.current = closeDropdown
+
+  const toggleOrOpenDropdown = useCallback((target: typeof openDropdown) => {
+    if (openDropdown === target) {
+      commitPendingPopoverDrafts(openDropdown)
+      setOpenDropdown(null)
+      return
+    }
+    if (openDropdown) {
+      commitPendingPopoverDrafts(openDropdown)
+    }
+    if (target === "assignee") {
+      assigneeSnapshotRef.current = [...localAssignees]
+    } else if (target === "viewers") {
+      viewersSnapshotRef.current = [...localViewersRef.current]
+    }
+    setOpenDropdown(target)
+  }, [openDropdown, commitPendingPopoverDrafts, localAssignees])
 
   const handleToggleAssignee = async (designerName: string) => {
     const trimmed = (designerName || "").trim()
     if (!trimmed) return
-    const isAlready = localAssignees.some((name) => name.toLowerCase() === trimmed.toLowerCase())
-    let nextList: string[]
-    if (isAlready) {
-      nextList = localAssignees.filter((name) => name.toLowerCase() !== trimmed.toLowerCase())
-    } else {
-      nextList = [...localAssignees, trimmed]
+    const currentList = (localAssigneeRef.current || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s && s !== "Chưa phân công" && s !== "Đang phân công")
+    const isAlready = currentList.some((name) => name.toLowerCase() === trimmed.toLowerCase())
+    const nextList = isAlready
+      ? currentList.filter((name) => name.toLowerCase() !== trimmed.toLowerCase())
+      : [...currentList, trimmed]
+
+    if (openDropdown === "assignee") {
+      setLocalAssignee(nextList.join(", "))
+      return
     }
     await handleSaveAssignees(nextList)
   }
 
   const handleClearAssignees = async () => {
+    if (openDropdown === "assignee") {
+      setLocalAssignee("")
+      return
+    }
     await handleSaveAssignees([])
   }
 
@@ -2750,6 +2829,9 @@ export default function RequestDetail({
   const handleUpdatePriority = async (newPriority: string) => {
     if (!request) return
     setOpenDropdown(null)
+    const prevPriority = currentPriority || request.priority || "Lv3"
+    if (newPriority.toLowerCase() === prevPriority.toLowerCase()) return
+
     setCurrentPriority(newPriority)
     request.priority = newPriority
 
@@ -2766,25 +2848,42 @@ export default function RequestDetail({
         assigned_designer: request.assigned_designer,
         priority: newPriority,
         is_comment: false,
+        coalesce_key: "priority",
       })
+      if (res.superseded) {
+        toast.dismiss(toastId)
+        return
+      }
       setRequirementUpdateTick((c) => c + 1)
       if (res.success) {
         toast.success(`Đã cập nhật độ ưu tiên: ${targetLabel}!`, undefined, { id: toastId })
         if (onUpdated) onUpdated()
       } else {
-        toast.warning(res.message || `Đã cập nhật độ ưu tiên: ${targetLabel}!`, undefined, { id: toastId })
-        if (onUpdated) onUpdated()
+        setCurrentPriority(prevPriority)
+        request.priority = prevPriority
+        setRequirementUpdateTick((c) => c + 1)
+        toast.error("Không thể cập nhật độ ưu tiên", res.message, { id: toastId })
       }
     } catch {
+      setCurrentPriority(prevPriority)
+      request.priority = prevPriority
       setRequirementUpdateTick((c) => c + 1)
-      toast.success(`Đã cập nhật độ ưu tiên: ${targetLabel}!`, undefined, { id: toastId })
-      if (onUpdated) onUpdated()
+      toast.error("Lỗi khi cập nhật độ ưu tiên", undefined, { id: toastId })
     }
   }
 
   const handleUpdatePhase = async (newPhase: string, progressVal: number) => {
     if (!request) return
-    setOpenDropdown(null)
+    closeDropdown()
+    if (newPhase === request.current_phase && !pendingClassification.isPending) return
+
+    const prevSnapshot = {
+      phase: request.current_phase,
+      status: request.status,
+      progress: request.progress,
+      deadline: request.design_deadline,
+      sentToPoAt: request.sent_to_po_at,
+    }
 
     const pLower = (newPhase || "").toLowerCase().trim()
     const isWireframeOrUI =
@@ -2794,18 +2893,24 @@ export default function RequestDetail({
       pLower.startsWith("4.") ||
       pLower === "ui"
 
-    // Khi chuyển sang 3. Wireframe hoặc 4. UI Design: designer / design owner phải chọn ngày gửi tiếp theo, hệ thống không tự đặt ngày
+    const nextStatus = progressVal >= 100
+      ? "Hoàn thành"
+      : (newPhase === "Chờ xác nhận" || progressVal <= 10 ? "Chờ xác nhận" : "Đang thực hiện")
     const nextDesignDeadline = isWireframeOrUI ? "" : (request.design_deadline || "")
+
+    // Optimistic Update 0ms ngay lập tức trước khi gọi Sheet
+    request.sent_to_po_at = undefined
+    request.current_phase = newPhase
+    request.status = nextStatus
+    request.progress = progressVal
     if (isWireframeOrUI) {
       request.design_deadline = ""
       setCustomDeadline("")
     }
+    setRequirementUpdateTick((c) => c + 1)
 
     const toastId = toast.loading(`Đang chuyển sang khâu [${newPhase}]...`)
     try {
-      const nextStatus = progressVal >= 100
-        ? "Hoàn thành"
-        : (newPhase === "Chờ xác nhận" || progressVal <= 10 ? "Chờ xác nhận" : "Đang thực hiện")
       const res = await updateTaskProgress(request.request_id, {
         new_phase: newPhase,
         new_status: nextStatus,
@@ -2815,16 +2920,13 @@ export default function RequestDetail({
         design_deadline: nextDesignDeadline,
         sent_to_po_at: "", // Gỡ bỏ trạng thái chờ PO khi chuyển khâu UX
         is_comment: false,
+        coalesce_key: "phase",
       })
+      if (res.superseded) {
+        toast.dismiss(toastId)
+        return
+      }
       if (res.success) {
-        request.sent_to_po_at = undefined
-        request.current_phase = newPhase
-        request.status = nextStatus
-        request.progress = progressVal
-        if (isWireframeOrUI) {
-          request.design_deadline = ""
-          setCustomDeadline("")
-        }
         setRequirementUpdateTick((c) => c + 1)
         toast.success(`Đã chuyển sang khâu [${newPhase}]!`, "Hệ thống đã tự động gỡ trạng thái chờ PO.", { id: toastId })
 
@@ -2847,13 +2949,27 @@ export default function RequestDetail({
           taskTitle: request.title,
           actorName: session?.displayName || "Designer",
           actorRole: session?.role || "Designer",
-          viewers: localViewers,
+          viewers: localViewersRef.current,
         })
         if (onUpdated) onUpdated()
       } else {
+        request.current_phase = prevSnapshot.phase
+        request.status = prevSnapshot.status
+        request.progress = prevSnapshot.progress
+        request.design_deadline = prevSnapshot.deadline
+        request.sent_to_po_at = prevSnapshot.sentToPoAt
+        setCustomDeadline(prevSnapshot.deadline || "")
+        setRequirementUpdateTick((c) => c + 1)
         toast.error("Không thể chuyển khâu", res.message, { id: toastId })
       }
     } catch {
+      request.current_phase = prevSnapshot.phase
+      request.status = prevSnapshot.status
+      request.progress = prevSnapshot.progress
+      request.design_deadline = prevSnapshot.deadline
+      request.sent_to_po_at = prevSnapshot.sentToPoAt
+      setCustomDeadline(prevSnapshot.deadline || "")
+      setRequirementUpdateTick((c) => c + 1)
       toast.error("Lỗi khi chuyển khâu", undefined, { id: toastId })
     }
   }
@@ -3062,7 +3178,7 @@ export default function RequestDetail({
 
       const res = await updateTaskProgress(request.request_id, {
         new_phase: request.current_phase,
-        new_status: "Đang thực hiện", // khâu quy trình giữ nguyên, status là Đã gửi PO
+        new_status: "Đã gửi PO",
         new_progress: request.progress,
         note: noteContent,
         figma_url: figmaUrl || commentLink.trim() || request.figma_url || undefined,
@@ -3954,7 +4070,7 @@ export default function RequestDetail({
           exit="exit"
           className="fixed inset-0 z-50 overflow-hidden select-none" 
           onClick={() => {
-            setOpenDropdown(null)
+            closeDropdown()
           }}
         >
           {/* Backdrop Blur Overlay with motion */}
@@ -4493,7 +4609,7 @@ export default function RequestDetail({
                                 {pendingClassification.isPending ? (
                                   <button
                                     type="button"
-                                    onClick={() => setOpenDropdown(openDropdown === "phase" ? null : "phase")}
+                                    onClick={() => toggleOrOpenDropdown("phase")}
                                     className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold ${pendingClassification.badgeClasses.bg} ${pendingClassification.badgeClasses.text} border ${pendingClassification.badgeClasses.border} whitespace-nowrap cursor-pointer hover:opacity-90 transition-all shadow-2xs`}
                                     title={pendingClassification.type === "po_pending" ? "Quá hạn 24h PO chưa phản hồi duyệt" : `Pending: ${pendingClassification.reason}`}
                                   >
@@ -4503,7 +4619,7 @@ export default function RequestDetail({
                                 ) : (
                                   <button
                                     type="button"
-                                    onClick={() => setOpenDropdown(openDropdown === "phase" ? null : "phase")}
+                                    onClick={() => toggleOrOpenDropdown("phase")}
                                     className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold ${cfg.inlineClasses.bg} ${cfg.inlineClasses.text} border ${cfg.inlineClasses.border} whitespace-nowrap cursor-pointer hover:opacity-90 transition-all shadow-2xs`}
                                   >
                                     <span className={`w-2 h-2 rounded-full ${cfg.inlineClasses.dot} shrink-0`} />
@@ -4576,14 +4692,14 @@ export default function RequestDetail({
                           onClick={(e) => {
                             e.stopPropagation()
                             if (openDropdown === "assignee") {
-                              setOpenDropdown(null)
+                              closeDropdown()
                               return
                             }
                             setAssigneeSearchQuery("")
                             const { placement, maxHeight } = calcSmartDropdownPlacement(e.currentTarget as HTMLElement)
                             setAssigneePlacement(placement)
                             setAssigneeMaxHeight(maxHeight)
-                            setOpenDropdown("assignee")
+                            toggleOrOpenDropdown("assignee")
                           }}
                           className="flex items-center gap-2 min-w-0 py-1 px-1.5 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer max-w-full"
                         >
@@ -4649,7 +4765,7 @@ export default function RequestDetail({
                                   </div>
                                   <button
                                     type="button"
-                                    onClick={() => setOpenDropdown(null)}
+                                    onClick={closeDropdown}
                                     className="p-1 rounded-md hover:bg-slate-200/60 text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
                                     title="Đóng"
                                   >
@@ -4817,7 +4933,7 @@ export default function RequestDetail({
                                 <Button
                                   type="button"
                                   size="sm"
-                                  onClick={() => setOpenDropdown(null)}
+                                  onClick={closeDropdown}
                                   className="h-7 text-xs px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-medium cursor-pointer shadow-2xs"
                                 >
                                   Hoàn tất
@@ -4868,7 +4984,7 @@ export default function RequestDetail({
                               <>
                                 <button
                                   type="button"
-                                  onClick={() => setOpenDropdown(openDropdown === "date" ? null : "date")}
+                                  onClick={() => toggleOrOpenDropdown("date")}
                                   className="text-[#1057FB] font-medium flex items-center gap-1 bg-blue-50/80 hover:bg-blue-100 px-2 py-0.5 rounded-lg border border-blue-200/60 cursor-pointer transition-colors shrink-0 whitespace-nowrap"
                                   title={`${calendarTitle} (Bấm để chọn ngày)`}
                                 >
@@ -4889,7 +5005,7 @@ export default function RequestDetail({
                                         value={customDeadline}
                                         title={calendarTitle}
                                         onChange={(formatted) => handleSaveDeadline(formatted)}
-                                        onClose={() => setOpenDropdown(null)}
+                                        onClose={closeDropdown}
                                       />
                                     </motion.div>
                                   )}
@@ -4920,7 +5036,7 @@ export default function RequestDetail({
                       <div className="flex-1 relative">
                         <button
                           type="button"
-                          onClick={() => setOpenDropdown(openDropdown === "priority" ? null : "priority")}
+                          onClick={() => toggleOrOpenDropdown("priority")}
                           className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border font-medium text-xs cursor-pointer hover:opacity-90 transition-all ${activePriorityObj.color}`}
                         >
                           <Flag className={`w-3.5 h-3.5 ${activePriorityObj.flagFill}`} />
@@ -4968,7 +5084,7 @@ export default function RequestDetail({
                     <TaskIALinkField
                       request={request}
                       onUpdated={onUpdated}
-                      onBeforeOpen={() => setOpenDropdown(null)}
+                      onBeforeOpen={closeDropdown}
                       className="order-4"
                     />
 
@@ -4988,27 +5104,27 @@ export default function RequestDetail({
                                 e.stopPropagation()
                                 if (canManageViewers) {
                                   if (openDropdown === "viewers") {
-                                    setOpenDropdown(null)
+                                    closeDropdown()
                                     return
                                   }
                                   setViewerSearchQuery("")
                                   const { placement, maxHeight } = calcSmartDropdownPlacement(e.currentTarget as HTMLElement)
                                   setViewerPlacement(placement)
                                   setViewerMaxHeight(maxHeight)
-                                  setOpenDropdown("viewers")
+                                  toggleOrOpenDropdown("viewers")
                                 }
                               }}
                               onClick={(e) => {
                                 if (canManageViewers) {
                                   if (openDropdown === "viewers") {
-                                    setOpenDropdown(null)
+                                    closeDropdown()
                                     return
                                   }
                                   setViewerSearchQuery("")
                                   const { placement, maxHeight } = calcSmartDropdownPlacement(e.currentTarget as HTMLElement)
                                   setViewerPlacement(placement)
                                   setViewerMaxHeight(maxHeight)
-                                  setOpenDropdown("viewers")
+                                  toggleOrOpenDropdown("viewers")
                                 }
                               }}
                               className={canManageViewers ? "cursor-pointer" : "cursor-default"}
@@ -5061,14 +5177,14 @@ export default function RequestDetail({
                                 onClick={(e) => {
                                   e.stopPropagation()
                                   if (openDropdown === "viewers") {
-                                    setOpenDropdown(null)
+                                    closeDropdown()
                                     return
                                   }
                                   setViewerSearchQuery("")
                                   const { placement, maxHeight } = calcSmartDropdownPlacement(e.currentTarget as HTMLElement)
                                   setViewerPlacement(placement)
                                   setViewerMaxHeight(maxHeight)
-                                  setOpenDropdown("viewers")
+                                  toggleOrOpenDropdown("viewers")
                                 }}
                                 className="inline-flex items-center gap-1 text-xs font-semibold text-[#1057FB] hover:text-blue-700 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded-lg border border-blue-200/80 cursor-pointer transition-colors shadow-2xs"
                                 title="Thêm người theo dõi (Viewer)"
@@ -5100,7 +5216,7 @@ export default function RequestDetail({
                               style={{ maxHeight: `${viewerMaxHeight}px` }}
                             >
                               {renderViewerPopoverContent(() => {
-                                setOpenDropdown(null)
+                                closeDropdown()
                                 setViewerSearchQuery("")
                               })}
                             </motion.div>

@@ -29,6 +29,11 @@ import {
   mergeRemoteRequestsPreservingNicknames,
   preserveCachedNickname,
 } from "../lib/nicknameSync.ts"
+import {
+  enqueueTaskMutation,
+  getTaskMutationSeq,
+  isTaskMutationBusy,
+} from "../lib/taskMutationQueue.ts"
 
 export interface RequestPayloadMeta {
   client_environment: "production" | "preview" | "development"
@@ -1100,8 +1105,9 @@ export async function updateTaskProgressInSheet(
     frozen_at?: string
     rejected_reason?: string
     rejected_at?: string
+    coalesce_key?: string
   }
-): Promise<{ success: boolean; message: string; updatedRequest?: UXRequest }> {
+): Promise<{ success: boolean; message: string; updatedRequest?: UXRequest; superseded?: boolean }> {
   const session = getStoredSession()
   const config = getGoogleSheetConfig()
   const now = new Date()
@@ -1127,6 +1133,7 @@ export async function updateTaskProgressInSheet(
 
   // Cập nhật LocalStorage và Memory Cache ngay tức thì
   let updatedReq: UXRequest | undefined
+  let previousPhaseBeforeUpdate: string | undefined
   try {
     const cached = localStorage.getItem(getRequestsCacheKey())
     let existingList: UXRequest[] = cached ? JSON.parse(cached) : []
@@ -1134,6 +1141,7 @@ export async function updateTaskProgressInSheet(
 
     if (targetIdx !== -1) {
       const oldReq = existingList[targetIdx]
+      previousPhaseBeforeUpdate = oldReq.current_phase
       newLogRecord.previous_phase = oldReq.current_phase
       newLogRecord.previous_status = oldReq.status
       newLogRecord.design_deadline = params.design_deadline !== undefined
@@ -1251,7 +1259,7 @@ export async function updateTaskProgressInSheet(
         (params.new_phase === "Wireframe" || params.new_phase === "UI Design" ||
          params.new_phase?.toLowerCase().includes("wireframe") || params.new_phase?.toLowerCase().includes("ui design") ||
          params.new_phase?.startsWith("3.") || params.new_phase?.startsWith("4.")) &&
-        params.new_phase !== currentReq?.current_phase
+        params.new_phase !== previousPhaseBeforeUpdate
       )
 
       const payload = {
@@ -1299,72 +1307,110 @@ export async function updateTaskProgressInSheet(
         timestamp: now.toISOString(),
       }
 
-      const res = await fetch(config.scriptUrl.trim(), {
-        method: "POST",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify(payload),
-      })
+      const enqueueResult = await enqueueTaskMutation(
+        requestId,
+        async ({ isLatest }) => {
+          const res = await fetch(config.scriptUrl.trim(), {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify(payload),
+          })
 
-      const data = await res.json()
-      if (data.status === "success") {
-        if (
-          params.nickname !== undefined &&
-          (data.nickname_persistence_version !== 1 || data.nickname_persisted !== true)
-        ) {
-          return {
-            success: false,
-            message: "Google Apps Script hiện tại chưa xác nhận đã lưu tên gợi nhớ. Cần deploy backend version mới.",
-            updatedRequest: updatedReq,
+          if (!res.ok) {
+            if (!isLatest()) {
+              return { success: true, superseded: true, message: "Superseded", updatedRequest: updatedReq }
+            }
+            return {
+              success: false,
+              message: `Máy chủ Google Sheet trả về lỗi HTTP ${res.status}`,
+            }
           }
-        }
 
-        const rawUpdatedItem = data.updated_item
-        if (rawUpdatedItem && typeof rawUpdatedItem === "object") {
-          const serverUpdated = preserveCachedNickname(
-            rawUpdatedItem,
-            normalizeSheetRequest(rawUpdatedItem),
-            currentReq
-          )
-          const currentList = getCachedRequestsSnapshot()
-          const targetIndex = currentList.findIndex((request) => request.request_id === requestId)
-          if (targetIndex >= 0) {
-            currentList[targetIndex] = serverUpdated
-          } else {
-            currentList.unshift(serverUpdated)
+          const data = await res.json()
+          if (data.status === "success") {
+            if (
+              params.nickname !== undefined &&
+              (data.nickname_persistence_version !== 1 || data.nickname_persisted !== true)
+            ) {
+              return {
+                success: false,
+                message: "Google Apps Script hiện tại chưa xác nhận đã lưu tên gợi nhớ. Cần deploy backend version mới.",
+                updatedRequest: updatedReq,
+              }
+            }
+
+            const rawUpdatedItem = data.updated_item
+            if (rawUpdatedItem && typeof rawUpdatedItem === "object") {
+              if (!isLatest()) {
+                return {
+                  success: true,
+                  superseded: true,
+                  message: data.message || "OK",
+                  updatedRequest: updatedReq,
+                }
+              }
+
+              const serverUpdated = preserveCachedNickname(
+                rawUpdatedItem,
+                normalizeSheetRequest(rawUpdatedItem),
+                currentReq
+              )
+              const currentList = getCachedRequestsSnapshot()
+              const targetIndex = currentList.findIndex((request) => request.request_id === requestId)
+              if (targetIndex >= 0) {
+                currentList[targetIndex] = serverUpdated
+              } else {
+                currentList.unshift(serverUpdated)
+              }
+              cachedRequestsMemory = currentList
+              try {
+                localStorage.setItem(getRequestsCacheKey(), JSON.stringify(currentList))
+              } catch {}
+              broadcastTaskEvent("TASK_UPDATED", requestId, serverUpdated, params.note)
+              return {
+                success: true,
+                message: data.message || "Cập nhật tiến độ thành công!",
+                updatedRequest: serverUpdated,
+              }
+            }
+            return {
+              success: true,
+              message: data.message || "Cập nhật tiến độ thành công!",
+              updatedRequest: updatedReq,
+            }
           }
-          cachedRequestsMemory = currentList
-          try {
-            localStorage.setItem(getRequestsCacheKey(), JSON.stringify(currentList))
-          } catch {}
-          broadcastTaskEvent("TASK_UPDATED", requestId, serverUpdated, params.note)
-          return {
-            success: true,
-            message: data.message || "Cập nhật tiến độ thành công!",
-            updatedRequest: serverUpdated,
+          if (envConfig.isLocal && (data.status === "unauthorized" || data.status === "forbidden")) {
+            return {
+              success: true,
+              message: "Đã cập nhật tiến độ vào bộ nhớ nội bộ (Chế độ Local Dev)!",
+              updatedRequest: updatedReq,
+            }
           }
-        }
+          if (data.status === "unauthorized") {
+            handleSessionExpired(data.message, payload.session_token)
+          }
+          if (!isLatest()) {
+            return { success: true, superseded: true, message: "Superseded", updatedRequest: updatedReq }
+          }
+          return { success: false, message: data.message || "Không thể cập nhật trên Google Sheet." }
+        },
+        { coalesceKey: params.coalesce_key }
+      )
+
+      if (enqueueResult.superseded) {
         return {
           success: true,
-          message: data.message || "Cập nhật tiến độ thành công!",
+          superseded: true,
+          message: "Superseded by newer action",
           updatedRequest: updatedReq,
         }
       }
-      if (envConfig.isLocal && (data.status === "unauthorized" || data.status === "forbidden")) {
-        return {
-          success: true,
-          message: "Đã cập nhật tiến độ vào bộ nhớ nội bộ (Chế độ Local Dev)!",
-          updatedRequest: updatedReq,
-        }
-      }
-      if (data.status === "unauthorized") {
-        handleSessionExpired(data.message, payload.session_token)
-      }
-      return { success: false, message: data.message || "Không thể cập nhật trên Google Sheet." }
+      return enqueueResult.result!
     } catch (err: unknown) {
       const errorMsg = err instanceof Error ? err.message : String(err)
       return {
-        success: true,
-        message: `Đã lưu cập nhật nội bộ (Lỗi đồng bộ Google Sheet: ${errorMsg})`,
+        success: false,
+        message: `Lỗi đồng bộ Google Sheet: ${errorMsg}`,
       }
     }
   }
@@ -1383,6 +1429,9 @@ const lastSingleTaskFetchTimes = new Map<string, number>()
  */
 export async function fetchSingleTaskUpdate(requestId: string): Promise<UXRequest | null> {
   if (!requestId) return null
+  if (isTaskMutationBusy(requestId)) return null
+
+  const seqBefore = getTaskMutationSeq(requestId)
 
   // Fast throttle: If fetched recently (< 3000ms), return memory or cached copy
   const now = Date.now()
@@ -1435,6 +1484,9 @@ export async function fetchSingleTaskUpdate(requestId: string): Promise<UXReques
       if (res.ok) {
         const data = await res.json()
         if (data.status === "success" && Array.isArray(data.requests)) {
+          if (isTaskMutationBusy(requestId) || getTaskMutationSeq(requestId) !== seqBefore) {
+            return null
+          }
           lastSingleTaskFetchTimes.set(requestId, Date.now())
           const normalized = normalizeRemoteRequestsPreservingNicknames(data.requests)
           cachedRequestsMemory = normalized

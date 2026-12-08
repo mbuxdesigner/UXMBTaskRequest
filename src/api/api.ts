@@ -249,6 +249,7 @@ export async function updateTaskProgress(
     rejected_reason?: string
     rejected_at?: string
     planned_work_date?: string
+    coalesce_key?: string
   }
 ) {
   return updateTaskProgressInSheet(requestId, params)

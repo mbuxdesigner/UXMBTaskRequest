@@ -217,14 +217,16 @@ export default function TaskIALinkField({
       note,
       assigned_designer: request.assigned_designer,
       is_comment: false,
+      coalesce_key: "ia_link",
     })
-    onUpdated?.(result.updatedRequest)
+    if (!result.superseded) {
+      onUpdated?.(result.updatedRequest)
+    }
     return result
   }
 
-  const saveLink = async (targetNode: IANode, sourceTrees = trees) => {
+  const saveLink = (targetNode: IANode, sourceTrees = trees) => {
     if (!productId) return
-    setIsSaving(true)
     const previous = findTaskIALink(sourceTrees, request.request_id)
     const nextTrees = linkTaskToIANode(
       sourceTrees,
@@ -234,6 +236,7 @@ export default function TaskIALinkField({
     )
     markIAProductDirty(productId)
     persistTrees(nextTrees)
+    setIsOpen(false)
 
     const nextLink = findTaskIALink(nextTrees, request.request_id)
     const nextPath = nextLink
@@ -244,32 +247,39 @@ export default function TaskIALinkField({
         ? `Đã chuyển liên kết IA từ [${formatIAPath(previous.path)}] sang [${nextPath}]`
         : `Đã gắn bài toán vào IA map: ${nextPath}`
 
-    try {
-      const [cloudResult, activityResult] = await Promise.all([
-        syncMasterDataToSheet({ ia_trees: nextTrees }),
-        recordActivity(note),
-      ])
-      if (cloudResult.success) clearDirtyIAProducts([productId])
+    const toastId = toast.loading("Đang đồng bộ liên kết IA map...")
+    void (async () => {
+      try {
+        const [cloudResult, activityResult] = await Promise.all([
+          syncMasterDataToSheet({ ia_trees: nextTrees }),
+          recordActivity(note),
+        ])
+        if (cloudResult.success) clearDirtyIAProducts([productId])
 
-      if (!cloudResult.success) {
+        if (!cloudResult.success) {
+          toast.warning(
+            cloudResult.message ||
+              "Đã lưu liên kết IA trên thiết bị; Cloud sẽ được đồng bộ lại sau.",
+            undefined,
+            { id: toastId },
+          )
+        } else if (!activityResult.success && !activityResult.superseded) {
+          toast.warning(
+            activityResult.message || "Đã cập nhật IA nhưng chưa ghi được activity log.",
+            undefined,
+            { id: toastId },
+          )
+        } else {
+          toast.success("Đã gắn task vào IA map!", undefined, { id: toastId })
+        }
+      } catch (error) {
         toast.warning(
-          cloudResult.message ||
-            "Đã lưu liên kết IA trên thiết bị; Cloud sẽ được đồng bộ lại sau.",
+          "IA map đã cập nhật, nhưng chưa ghi được activity log.",
+          String(error),
+          { id: toastId },
         )
-      } else if (!activityResult.success) {
-        toast.warning(activityResult.message || "Đã cập nhật IA nhưng chưa ghi được activity log.")
-      } else {
-        toast.success("Đã gắn task vào IA map!")
       }
-    } catch (error) {
-      toast.warning(
-        "IA map đã cập nhật, nhưng chưa ghi được activity log.",
-        String(error),
-      )
-    } finally {
-      setIsSaving(false)
-      setIsOpen(false)
-    }
+    })()
   }
 
   const handleCreateNode = async (tier: IATier, requestedName = searchQuery) => {
@@ -330,39 +340,47 @@ export default function TaskIALinkField({
     }
   }
 
-  const handleUnlink = async () => {
+  const handleUnlink = () => {
     if (!linked) return
-    setIsSaving(true)
     const previousPath = formatIAPath(linked.path)
     const nextTrees = unlinkTaskFromIA(trees, request.request_id)
     markIAProductDirty(linked.productId)
     persistTrees(nextTrees)
-    try {
-      const [cloudResult, activityResult] = await Promise.all([
-        syncMasterDataToSheet({ ia_trees: nextTrees }),
-        recordActivity(`Đã gỡ bài toán khỏi IA map: ${previousPath}`),
-      ])
-      if (cloudResult.success) clearDirtyIAProducts([linked.productId])
+    setIsOpen(false)
 
-      if (!cloudResult.success) {
+    const toastId = toast.loading("Đang gỡ liên kết IA map...")
+    void (async () => {
+      try {
+        const [cloudResult, activityResult] = await Promise.all([
+          syncMasterDataToSheet({ ia_trees: nextTrees }),
+          recordActivity(`Đã gỡ bài toán khỏi IA map: ${previousPath}`),
+        ])
+        if (cloudResult.success) clearDirtyIAProducts([linked.productId])
+
+        if (!cloudResult.success) {
+          toast.warning(
+            cloudResult.message ||
+              "Đã gỡ liên kết trên thiết bị; Cloud sẽ được đồng bộ lại sau.",
+            undefined,
+            { id: toastId },
+          )
+        } else if (!activityResult.success && !activityResult.superseded) {
+          toast.warning(
+            activityResult.message || "Đã gỡ liên kết nhưng chưa ghi được activity log.",
+            undefined,
+            { id: toastId },
+          )
+        } else {
+          toast.success("Đã gỡ task khỏi IA map!", undefined, { id: toastId })
+        }
+      } catch (error) {
         toast.warning(
-          cloudResult.message ||
-            "Đã gỡ liên kết trên thiết bị; Cloud sẽ được đồng bộ lại sau.",
+          "Đã gỡ liên kết IA, nhưng chưa ghi được activity log.",
+          String(error),
+          { id: toastId },
         )
-      } else if (!activityResult.success) {
-        toast.warning(activityResult.message || "Đã gỡ liên kết nhưng chưa ghi được activity log.")
-      } else {
-        toast.success("Đã gỡ task khỏi IA map!")
       }
-    } catch (error) {
-      toast.warning(
-        "Đã gỡ liên kết IA, nhưng chưa ghi được activity log.",
-        String(error),
-      )
-    } finally {
-      setIsSaving(false)
-      setIsOpen(false)
-    }
+    })()
   }
 
   const chooseNode = (tier: IATier, nodeId: string) => {
