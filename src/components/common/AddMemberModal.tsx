@@ -20,7 +20,13 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { DropdownMenu } from "@/components/reui/dropdown-menu"
 import { toast } from "@/components/ui/toast"
-import { fetchTeamMembersFromSheet, syncTeamMembersToSheet } from "@/services/googleSheetService"
+import {
+  fetchTeamMembersFromSheet,
+  syncTeamMembersToSheet,
+  fetchMasterDataFromSheet,
+  syncMasterDataToSheet,
+} from "@/services/googleSheetService"
+import { applyMemberAllocationToSquads, doesSquadBelongToProductName } from "@/lib/memberSquadSync"
 import { mockSquads } from "@/data/mockData"
 import type { TeamMember, SquadSetting, ProductSetting } from "@/pages/QuanLyPage"
 import { dialogOverlayVariants, dialogContentVariants, springs } from "@/lib/motion"
@@ -28,7 +34,7 @@ import { dialogOverlayVariants, dialogContentVariants, springs } from "@/lib/mot
 export interface AddMemberModalProps {
   open: boolean
   onClose: () => void
-  onSuccess?: (newMember: TeamMember) => void
+  onSuccess?: (newMember: TeamMember, updatedSquads?: SquadSetting[]) => void
   products?: ProductSetting[]
   squads?: SquadSetting[]
   title?: string
@@ -68,28 +74,44 @@ export default function AddMemberModal({
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   // Load products list
-  const availableProducts = useMemo<string[]>(() => {
+  const productObjects = useMemo<ProductSetting[]>(() => {
     if (propProducts && propProducts.length > 0) {
-      return propProducts.map((p) => p.name).filter(Boolean)
+      return propProducts.filter((p) => Boolean(p?.name))
     }
     try {
       const saved = localStorage.getItem("mbbank_admin_products")
       if (saved) {
         const parsed = JSON.parse(saved)
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map((p: any) => p.name || p).filter(Boolean)
+          return parsed
+            .map((p: any, idx: number) =>
+              typeof p === "string"
+                ? ({ id: `prod-${idx + 1}`, name: p, status: "Active" } as ProductSetting)
+                : p
+            )
+            .filter((p: any) => Boolean(p?.name))
         }
       }
     } catch {}
-    return DEFAULT_PRODUCTS
+    return DEFAULT_PRODUCTS.map((name, idx) => ({
+      id: `prod-default-${idx + 1}`,
+      name,
+      status: "Active",
+    }))
   }, [propProducts])
 
+  const availableProducts = useMemo<string[]>(() => {
+    return productObjects.map((p) => p.name).filter(Boolean)
+  }, [productObjects])
+
   // Load squads list
-  const availableSquads = useMemo<{ name: string; productName: string }[]>(() => {
+  const availableSquads = useMemo<{ name: string; productName: string; productId?: string; products?: string[] }[]>(() => {
     if (propSquads && propSquads.length > 0) {
       return propSquads.map((s) => ({
         name: s.name,
         productName: s.productName || "App MBBank",
+        productId: s.productId,
+        products: s.products,
       }))
     }
     try {
@@ -100,6 +122,8 @@ export default function AddMemberModal({
           return parsed.map((s: any) => ({
             name: s.name || s.squad_name,
             productName: s.productName || s.product_name || s.product || "App MBBank",
+            productId: s.productId,
+            products: s.products,
           }))
         }
       }
@@ -120,14 +144,15 @@ export default function AddMemberModal({
 
     availableSquads.forEach((sq) => {
       const pName = sq.productName || "App MBBank"
-      // Find matching product case-insensitively
-      const matchedProd = availableProducts.find(
-        (p) => p.toLowerCase().trim() === pName.toLowerCase().trim()
+      const matchedProds = availableProducts.filter((p) =>
+        doesSquadBelongToProductName(sq, p, productObjects)
       )
-      if (matchedProd) {
-        if (!map[matchedProd].includes(sq.name)) {
-          map[matchedProd].push(sq.name)
-        }
+      if (matchedProds.length > 0) {
+        matchedProds.forEach((matchedProd) => {
+          if (!map[matchedProd].includes(sq.name)) {
+            map[matchedProd].push(sq.name)
+          }
+        })
       } else {
         if (!map[pName]) map[pName] = []
         if (!map[pName].includes(sq.name)) {
@@ -137,7 +162,7 @@ export default function AddMemberModal({
     })
 
     return map
-  }, [availableProducts, availableSquads])
+  }, [availableProducts, availableSquads, productObjects])
 
   // Reset form when modal opens
   useEffect(() => {
@@ -277,20 +302,54 @@ export default function AddMemberModal({
       }
 
       // Always prefer the latest Sheet snapshot so an Invite action cannot
-      // overwrite newer members with a stale browser cache.
+      // overwrite newer members or squads with a stale browser cache.
       let currentMembers: TeamMember[] = []
-      try {
-        const remoteMembers = await fetchTeamMembersFromSheet()
-        if (Array.isArray(remoteMembers) && remoteMembers.length > 0) {
-          currentMembers = remoteMembers as TeamMember[]
-        } else {
+      const [remoteMembers, remoteMaster] = await Promise.all([
+        fetchTeamMembersFromSheet().catch(() => null),
+        fetchMasterDataFromSheet().catch(() => null),
+      ])
+
+      if (Array.isArray(remoteMembers) && remoteMembers.length > 0) {
+        currentMembers = remoteMembers as TeamMember[]
+      } else {
+        try {
           const raw = localStorage.getItem("mbbank_admin_team") || localStorage.getItem("mbbank_team_members")
           if (raw) {
             const parsed = JSON.parse(raw)
             currentMembers = Array.isArray(parsed) ? parsed : []
           }
-        }
-      } catch {}
+        } catch {}
+      }
+
+      let baseProducts: ProductSetting[] = []
+      if (remoteMaster?.success && Array.isArray(remoteMaster.data?.products) && remoteMaster.data.products.length > 0) {
+        baseProducts = remoteMaster.data.products as ProductSetting[]
+      } else if (propProducts && propProducts.length > 0) {
+        baseProducts = propProducts
+      } else {
+        try {
+          const rawProds = localStorage.getItem("mbbank_admin_products")
+          if (rawProds) {
+            const parsedProds = JSON.parse(rawProds)
+            if (Array.isArray(parsedProds)) baseProducts = parsedProds
+          }
+        } catch {}
+      }
+
+      let baseSquads: SquadSetting[] = []
+      if (remoteMaster?.success && Array.isArray(remoteMaster.data?.squads) && remoteMaster.data.squads.length > 0) {
+        baseSquads = remoteMaster.data.squads as SquadSetting[]
+      } else if (propSquads && propSquads.length > 0) {
+        baseSquads = propSquads
+      } else {
+        try {
+          const rawSquads = localStorage.getItem("mbbank_admin_squads")
+          if (rawSquads) {
+            const parsedSquads = JSON.parse(rawSquads)
+            if (Array.isArray(parsedSquads)) baseSquads = parsedSquads
+          }
+        } catch {}
+      }
 
       // Avoid duplicates across both supported account email identities.
       const incomingEmails = new Set(
@@ -306,6 +365,14 @@ export default function AddMemberModal({
       })
       const updatedList = [newMem, ...filtered]
 
+      const updatedSquads: SquadSetting[] =
+        baseSquads.length > 0
+          ? applyMemberAllocationToSquads(baseSquads, newMem, {
+              mode: "add",
+              products: baseProducts,
+            })
+          : []
+
       // Wait for the backend confirmation. Previously this ran in the
       // background and swallowed every error, so the modal reported success
       // even when Google Sheet rejected the request.
@@ -314,18 +381,46 @@ export default function AddMemberModal({
         throw new Error(syncResult.message || "Không thể đồng bộ nhân sự lên Google Sheet.")
       }
 
+      let squadSyncResult: { success: boolean; message: string } | null = null
+      if (updatedSquads.length > 0) {
+        squadSyncResult = await syncMasterDataToSheet({
+          squads: updatedSquads,
+          ...(baseProducts.length > 0 ? { products: baseProducts } : {}),
+        })
+      }
+
       // Update the local cache only after the Sheet write succeeds.
       localStorage.setItem("mbbank_admin_team", JSON.stringify(updatedList))
       localStorage.setItem("mbbank_team_members", JSON.stringify(updatedList))
+      if (updatedSquads.length > 0) {
+        localStorage.setItem("mbbank_admin_squads", JSON.stringify(updatedSquads))
+        localStorage.setItem("ux_portal_squads_v2", JSON.stringify(updatedSquads))
+      }
 
       // Trigger global synchronization events
       window.dispatchEvent(new Event("storage"))
       window.dispatchEvent(new Event("auth_session_changed"))
+      window.dispatchEvent(new CustomEvent("ux_data_refreshed"))
+      window.dispatchEvent(
+        new CustomEvent("admin_team_squads_updated", {
+          detail: {
+            member: newMem,
+            members: updatedList,
+            squads: updatedSquads,
+          },
+        })
+      )
 
-      toast.success(`Đã thêm [${newMem.name}] và đồng bộ lên Google Sheet!`)
+      if (squadSyncResult && !squadSyncResult.success) {
+        toast.warning(
+          `Đã thêm [${newMem.name}] lên Sheet, nhưng chưa đồng bộ được Squads: ${squadSyncResult.message}`
+        )
+      } else {
+        toast.success(`Đã thêm [${newMem.name}], phân bổ vào Squads & đồng bộ lên Google Sheet!`)
+      }
 
       if (onSuccess) {
-        onSuccess(newMem)
+        onSuccess(newMem, updatedSquads.length > 0 ? updatedSquads : undefined)
       }
 
       onClose()

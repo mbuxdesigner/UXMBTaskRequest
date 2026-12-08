@@ -5,6 +5,7 @@ import {
   fetchMasterDataFromSheet,
 } from "./googleSheetService.ts"
 import { saveNavOrderConfig, saveRoleNavConfig } from "../config/navVisibilityConfig.ts"
+import { syncSquadsWithMembers } from "../lib/memberSquadSync.ts"
 
 export type SessionPolicyType = "fixed_8h" | "sliding_24h"
 export type UserSessionPolicyOverride = "inherit" | "fixed_8h" | "sliding_24h"
@@ -1505,8 +1506,12 @@ export async function syncNavConfigFastOnLogin(): Promise<boolean> {
         localStorage.setItem("ux_portal_products_v2", JSON.stringify(res.data.products))
       }
       if (Array.isArray(res.data.squads) && res.data.squads.length > 0) {
-        localStorage.setItem("mbbank_admin_squads", JSON.stringify(res.data.squads))
-        localStorage.setItem("ux_portal_squads_v2", JSON.stringify(res.data.squads))
+        const syncedSquads =
+          Array.isArray(res.data.team_members) && res.data.team_members.length > 0
+            ? syncSquadsWithMembers(res.data.squads, res.data.team_members, res.data.products)
+            : res.data.squads
+        localStorage.setItem("mbbank_admin_squads", JSON.stringify(syncedSquads))
+        localStorage.setItem("ux_portal_squads_v2", JSON.stringify(syncedSquads))
       }
       if (Array.isArray(res.data.phases) && res.data.phases.length > 0) {
         localStorage.setItem("mbbank_admin_phases", JSON.stringify(res.data.phases))
@@ -1557,8 +1562,12 @@ export async function refreshAllDataOnLogin(): Promise<void> {
                 localStorage.setItem("ux_portal_products_v2", JSON.stringify(res.data.products))
               }
               if (Array.isArray(res.data.squads) && res.data.squads.length > 0) {
-                localStorage.setItem("mbbank_admin_squads", JSON.stringify(res.data.squads))
-                localStorage.setItem("ux_portal_squads_v2", JSON.stringify(res.data.squads))
+                const syncedSquads =
+                  Array.isArray(res.data.team_members) && res.data.team_members.length > 0
+                    ? syncSquadsWithMembers(res.data.squads, res.data.team_members, res.data.products)
+                    : res.data.squads
+                localStorage.setItem("mbbank_admin_squads", JSON.stringify(syncedSquads))
+                localStorage.setItem("ux_portal_squads_v2", JSON.stringify(syncedSquads))
               }
               if (Array.isArray(res.data.phases) && res.data.phases.length > 0) {
                 localStorage.setItem("mbbank_admin_phases", JSON.stringify(res.data.phases))

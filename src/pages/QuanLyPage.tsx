@@ -37,6 +37,13 @@ import AddMemberModal from "@/components/common/AddMemberModal"
 import { isMockDesigner } from "@/components/track/RequestDetail"
 import { ManagementSkeleton } from "@/components/common/ReuiSkeletons"
 import { sortMembersByVietnameseName } from "@/lib/utils"
+import {
+  applyMemberAllocationToSquads,
+  syncSquadsWithMembers,
+  reconcileMembersAfterSquadEdit,
+  isWordBoundaryNameMatch,
+  normalizeAllocationList,
+} from "@/lib/memberSquadSync"
 import { OpenRouterSettingsCard } from "@/components/admin/OpenRouterSettingsCard"
 import {
   Users,
@@ -1417,13 +1424,7 @@ const RBAC_CAPABILITIES = [
 ]
 
 export function isNameMatching(nameA?: string, nameB?: string): boolean {
-  if (!nameA || !nameB) return false
-  const cleanA = nameA.replace(/\(.*?\)/g, "").trim().toLowerCase()
-  const cleanB = nameB.replace(/\(.*?\)/g, "").trim().toLowerCase()
-  if (cleanA === cleanB) return true
-  if (cleanA.endsWith(" " + cleanB) || cleanB.endsWith(" " + cleanA)) return true
-  if (cleanA.includes(cleanB) || cleanB.includes(cleanA)) return true
-  return false
+  return isWordBoundaryNameMatch(nameA, nameB)
 }
 
 export function syncMembersWithSquads(
@@ -2027,17 +2028,19 @@ export default function QuanLyPage() {
         ])
         if (!isMounted) return
 
-        let freshSquads = squads
+        let freshProducts = products
+        let rawFreshSquads = squads
 
         if (masterRes && masterRes.success && masterRes.data) {
           const d = masterRes.data
           if (Array.isArray(d.products) && d.products.length > 0) {
+            freshProducts = d.products
             setProducts(d.products)
             localStorage.setItem("mbbank_admin_products", JSON.stringify(d.products))
             localStorage.setItem("ux_portal_products_v2", JSON.stringify(d.products))
           }
           if (Array.isArray(d.squads) && d.squads.length > 0) {
-            freshSquads = d.squads
+            rawFreshSquads = d.squads
             setSquads(d.squads)
             localStorage.setItem("mbbank_admin_squads", JSON.stringify(d.squads))
             localStorage.setItem("ux_portal_squads_v2", JSON.stringify(d.squads))
@@ -2086,12 +2089,27 @@ export default function QuanLyPage() {
           : null
 
         if (rawMembers && rawMembers.length > 0) {
+          const cleanedMembers = rawMembers.filter(
+            (m: any) => !isMockDesigner(m.name || m.displayName, m.email || m.teamsEmail)
+          )
+          const reconciledSquads = syncSquadsWithMembers(rawFreshSquads, cleanedMembers, freshProducts)
+          setSquads(reconciledSquads)
+          localStorage.setItem("mbbank_admin_squads", JSON.stringify(reconciledSquads))
+          localStorage.setItem("ux_portal_squads_v2", JSON.stringify(reconciledSquads))
+
           setTeamMembers(() => {
-            const synced = syncMembersWithSquads(rawMembers, freshSquads)
+            const synced = syncMembersWithSquads(cleanedMembers, reconciledSquads)
             localStorage.setItem("mbbank_admin_team", JSON.stringify(synced))
             localStorage.setItem("mbbank_team_members", JSON.stringify(synced))
             return synced
           })
+
+          if (
+            JSON.stringify(reconciledSquads) !== JSON.stringify(rawFreshSquads) &&
+            getStoredSession()?.role === "Admin"
+          ) {
+            syncMasterDataToSheet({ squads: reconciledSquads, products: freshProducts })
+          }
         }
       } catch (err) {
         console.warn("Could not sync master data from sheet on mount:", err)
@@ -2382,6 +2400,7 @@ export default function QuanLyPage() {
 
   useEffect(() => {
     localStorage.setItem("mbbank_admin_squads", JSON.stringify(squads))
+    localStorage.setItem("ux_portal_squads_v2", JSON.stringify(squads))
     // Tự động đồng bộ phân bổ của teamMembers mỗi khi squads thay đổi
     setTeamMembers((prevMembers) => {
       const synced = syncMembersWithSquads(prevMembers, squads)
@@ -2395,6 +2414,21 @@ export default function QuanLyPage() {
       return prevMembers
     })
   }, [squads])
+
+  // Nhận cập nhật tức thì khi thêm nhân sự từ Sidebar (Invite Team) hoặc tab khác
+  useEffect(() => {
+    const handleTeamSquadsUpdated = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail
+      if (detail && Array.isArray(detail.squads) && detail.squads.length > 0) {
+        setSquads(detail.squads)
+      }
+      if (detail && Array.isArray(detail.members) && detail.members.length > 0) {
+        setTeamMembers(detail.members)
+      }
+    }
+    window.addEventListener("admin_team_squads_updated", handleTeamSquadsUpdated)
+    return () => window.removeEventListener("admin_team_squads_updated", handleTeamSquadsUpdated)
+  }, [])
 
   useEffect(() => {
     localStorage.setItem("mbbank_admin_products", JSON.stringify(products))
@@ -2573,63 +2607,97 @@ export default function QuanLyPage() {
 
       let updatedCount = 0
 
-      // 1. Cập nhật nhân sự nếu có từ bảng UX_TEAM_MEMBERS hoặc từ res.data.team_members
+      // 1. Chuẩn bị danh sách nhân sự từ bảng UX_TEAM_MEMBERS hoặc res.data.team_members
+      let pulledMembers: TeamMember[] | null = null
       if (sheetMembers && Array.isArray(sheetMembers) && sheetMembers.length > 0) {
-        const formatted: TeamMember[] = sheetMembers.map((m: any, idx: number) => ({
-          id: m.id || `mem-${idx + 1}-${Date.now()}`,
-          name: m.name || m.displayName || "Thành viên UX",
-          displayName: m.displayName || m.name || "Thành viên UX",
-          email: m.email || m.teamsEmail || "",
-          teamsEmail: m.teamsEmail || m.email || "",
-          personalEmail: m.personalEmail || "",
-          avatarUrl: m.avatarUrl || "",
-          role: m.role || "Designer",
-          squad: m.squad || (m.squads && m.squads[0]) || "Chưa phân bổ",
-          squads: Array.isArray(m.squads) && m.squads.length > 0 ? m.squads : [m.squad || "Chưa phân bổ"],
-          products: Array.isArray(m.products) && m.products.length > 0 ? m.products : ["Chưa gán"],
-          status: m.status || "Active",
-          maxCapacity: m.maxCapacity || 5,
-          activeTasks: m.activeTasks || 0,
-          pendingTasks: m.pendingTasks || 0,
-          completedTasks: m.completedTasks || 0,
-          rating: m.rating || 5.0,
-          specialties: Array.isArray(m.specialties) ? m.specialties : ["UX Design", "UI Design"],
-          joinDate: m.joinDate || "2024-01-01",
-          phone: m.phone || "",
-          capacityLimit: m.capacityLimit || m.maxCapacity || 5,
-          permissions: m.permissions || {
-            canAssign: false,
-            canApprovePo: false,
-            canExport: false,
-            canManageSystem: false,
-          },
-          sessionPolicy: m.sessionPolicy || "inherit",
-        }))
-        const cleaned = formatted.filter((m) => !isMockDesigner(m.name, m.email))
-        setTeamMembers(cleaned)
-        localStorage.setItem("mbbank_admin_team", JSON.stringify(cleaned))
-        localStorage.setItem("mbbank_team_members", JSON.stringify(cleaned))
-        updatedCount++
+        const formatted: TeamMember[] = sheetMembers.map((m: any, idx: number) => {
+          const parsedSquads = normalizeAllocationList(m.squads ?? m.squad)
+          const parsedProducts = normalizeAllocationList(m.products ?? m.product)
+          const fallbackSq = m.role === "Admin" || m.role === "Design Owner" ? "All Squads" : "Chưa phân bổ"
+          const fallbackPr = m.role === "Admin" || m.role === "Design Owner" ? "Toàn hàng" : "Chưa gán"
+          return {
+            id: m.id || `mem-${idx + 1}-${Date.now()}`,
+            name: m.name || m.displayName || "Thành viên UX",
+            displayName: m.displayName || m.name || "Thành viên UX",
+            email: m.email || m.teamsEmail || "",
+            teamsEmail: m.teamsEmail || m.email || "",
+            personalEmail: m.personalEmail || "",
+            avatarUrl: m.avatarUrl || "",
+            role: m.role || "Designer",
+            squad: parsedSquads[0] || m.squad || fallbackSq,
+            squads: parsedSquads.length > 0 ? parsedSquads : [fallbackSq],
+            products: parsedProducts.length > 0 ? parsedProducts : [fallbackPr],
+            status: m.status || "Active",
+            maxCapacity: m.maxCapacity || 5,
+            activeTasks: m.activeTasks || 0,
+            pendingTasks: m.pendingTasks || 0,
+            completedTasks: m.completedTasks || 0,
+            rating: m.rating || 5.0,
+            specialties: Array.isArray(m.specialties) ? m.specialties : ["UX Design", "UI Design"],
+            joinDate: m.joinDate || "2024-01-01",
+            phone: m.phone || "",
+            capacityLimit: m.capacityLimit || m.maxCapacity || 5,
+            permissions: m.permissions || {
+              canAssign: false,
+              canApprovePo: false,
+              canExport: false,
+              canManageSystem: false,
+            },
+            sessionPolicy: m.sessionPolicy || "inherit",
+          } as TeamMember
+        })
+        pulledMembers = formatted.filter((m) => !isMockDesigner(m.name, m.email))
       } else if (res.success && res.data && Array.isArray(res.data.team_members) && res.data.team_members.length > 0) {
-        setTeamMembers(res.data.team_members)
-        localStorage.setItem("mbbank_admin_team", JSON.stringify(res.data.team_members))
-        localStorage.setItem("mbbank_team_members", JSON.stringify(res.data.team_members))
+        pulledMembers = (res.data.team_members as TeamMember[]).filter(
+          (m) => !isMockDesigner(m.name, m.email)
+        )
+      }
+
+      const pulledProducts: ProductSetting[] =
+        res.success && res.data && Array.isArray(res.data.products) && res.data.products.length > 0
+          ? res.data.products
+          : products
+      const rawPulledSquads: SquadSetting[] =
+        res.success && res.data && Array.isArray(res.data.squads) && res.data.squads.length > 0
+          ? res.data.squads
+          : squads
+
+      if (res.success && res.data && Array.isArray(res.data.products) && res.data.products.length > 0) {
+        setProducts(pulledProducts)
+        localStorage.setItem("mbbank_admin_products", JSON.stringify(pulledProducts))
+        localStorage.setItem("ux_portal_products_v2", JSON.stringify(pulledProducts))
         updatedCount++
       }
 
+      const effectiveMembers = pulledMembers && pulledMembers.length > 0 ? pulledMembers : teamMembers
+      const reconciledSquads = syncSquadsWithMembers(rawPulledSquads, effectiveMembers, pulledProducts)
+
+      if ((res.success && res.data && Array.isArray(res.data.squads) && res.data.squads.length > 0) || (pulledMembers && pulledMembers.length > 0)) {
+        setSquads(reconciledSquads)
+        localStorage.setItem("mbbank_admin_squads", JSON.stringify(reconciledSquads))
+        localStorage.setItem("ux_portal_squads_v2", JSON.stringify(reconciledSquads))
+        updatedCount++
+      }
+
+      if (pulledMembers && pulledMembers.length > 0) {
+        const reconciledMembers = syncMembersWithSquads(pulledMembers, reconciledSquads)
+        setTeamMembers(reconciledMembers)
+        localStorage.setItem("mbbank_admin_team", JSON.stringify(reconciledMembers))
+        localStorage.setItem("mbbank_team_members", JSON.stringify(reconciledMembers))
+        updatedCount++
+      }
+
+      if (
+        JSON.stringify(reconciledSquads) !== JSON.stringify(rawPulledSquads) &&
+        getStoredSession()?.role === "Admin"
+      ) {
+        syncMasterDataToSheet({ squads: reconciledSquads, products: pulledProducts })
+      }
+
+      window.dispatchEvent(new Event("storage"))
+      window.dispatchEvent(new CustomEvent("ux_data_refreshed"))
+
       if (res.success && res.data) {
-        if (Array.isArray(res.data.products) && res.data.products.length > 0) {
-          setProducts(res.data.products)
-          localStorage.setItem("mbbank_admin_products", JSON.stringify(res.data.products))
-          localStorage.setItem("ux_portal_products_v2", JSON.stringify(res.data.products))
-          updatedCount++
-        }
-        if (Array.isArray(res.data.squads) && res.data.squads.length > 0) {
-          setSquads(res.data.squads)
-          localStorage.setItem("mbbank_admin_squads", JSON.stringify(res.data.squads))
-          localStorage.setItem("ux_portal_squads_v2", JSON.stringify(res.data.squads))
-          updatedCount++
-        }
         if (Array.isArray(res.data.phases) && res.data.phases.length > 0) {
           setUxPhases(res.data.phases)
           localStorage.setItem("mbbank_admin_phases", JSON.stringify(res.data.phases))
@@ -2763,10 +2831,28 @@ export default function QuanLyPage() {
           },
         }))
 
-        setTeamMembers(formatted)
-        localStorage.setItem("mbbank_admin_team", JSON.stringify(formatted))
-        localStorage.setItem("mbbank_team_members", JSON.stringify(formatted))
-        toast.success(`Đã đồng bộ ${formatted.length} nhân sự từ Google Sheet về ứng dụng thành công!`, undefined, { id: toastId })
+        const cleaned = formatted.filter((m) => !isMockDesigner(m.name, m.email))
+        const reconciledSquads = syncSquadsWithMembers(squads, cleaned, products)
+        const reconciledMembers = syncMembersWithSquads(cleaned, reconciledSquads)
+
+        setSquads(reconciledSquads)
+        localStorage.setItem("mbbank_admin_squads", JSON.stringify(reconciledSquads))
+        localStorage.setItem("ux_portal_squads_v2", JSON.stringify(reconciledSquads))
+
+        setTeamMembers(reconciledMembers)
+        localStorage.setItem("mbbank_admin_team", JSON.stringify(reconciledMembers))
+        localStorage.setItem("mbbank_team_members", JSON.stringify(reconciledMembers))
+
+        if (
+          JSON.stringify(reconciledSquads) !== JSON.stringify(squads) &&
+          getStoredSession()?.role === "Admin"
+        ) {
+          syncMasterDataToSheet({ squads: reconciledSquads, products })
+        }
+
+        window.dispatchEvent(new Event("storage"))
+        window.dispatchEvent(new CustomEvent("ux_data_refreshed"))
+        toast.success(`Đã đồng bộ ${reconciledMembers.length} nhân sự từ Google Sheet & cập nhật Squads thành công!`, undefined, { id: toastId })
       } else {
         toast.error("Không tìm thấy nhân sự", "Chưa có danh sách nhân sự trên Google Sheet (sheet USERS / RAW_SETTINGS).", { id: toastId })
       }
@@ -2866,6 +2952,7 @@ export default function QuanLyPage() {
       squad: cleanSquads[0] || allAvailableSquadNames[0] || "eSaving",
     }
 
+    const previousMember = teamMembers.find((m) => m.id === sanitizedMember.id)
     const updatedList = teamMembers.map((m) => (m.id === sanitizedMember.id ? sanitizedMember : m))
     setTeamMembers(updatedList)
     localStorage.setItem("mbbank_admin_team", JSON.stringify(updatedList))
@@ -2894,57 +2981,19 @@ export default function QuanLyPage() {
       }
     } catch {}
 
-    // Đồng bộ ngược lại vào danh sách Squads
-    const memName = sanitizedMember.name.trim()
-    const selectedSquadNames = sanitizedMember.squads || []
-    const isDesRole = sanitizedMember.role === "Designer" || sanitizedMember.role === "Design Owner" || sanitizedMember.role === "Admin"
-    const isPoRole = sanitizedMember.role === "PO"
-    const isBizRole = sanitizedMember.role === "Business"
-
-    const updatedSquads = squads.map((sq) => {
-      const isSelected = selectedSquadNames.includes(sq.name)
-      let curDesigners = [...(sq.designers || (sq.leadDesigner ? [sq.leadDesigner] : []))]
-      let curPos = [...(sq.pos || (sq.leadPo ? [sq.leadPo] : []))]
-      let curBusinesses = [...(sq.businesses || (sq.leadBusiness ? [sq.leadBusiness] : []))]
-
-      if (isDesRole) {
-        const has = curDesigners.some((d) => isNameMatching(d, memName))
-        if (isSelected && !has) {
-          curDesigners.push(memName)
-        } else if (!isSelected && has) {
-          curDesigners = curDesigners.filter((d) => !isNameMatching(d, memName))
-        }
-      }
-      if (isPoRole) {
-        const has = curPos.some((p) => isNameMatching(p, memName))
-        if (isSelected && !has) {
-          curPos.push(memName)
-        } else if (!isSelected && has) {
-          curPos = curPos.filter((p) => !isNameMatching(p, memName))
-        }
-      }
-      if (isBizRole) {
-        const has = curBusinesses.some((b) => isNameMatching(b, memName))
-        if (isSelected && !has) {
-          curBusinesses.push(memName)
-        } else if (!isSelected && has) {
-          curBusinesses = curBusinesses.filter((b) => !isNameMatching(b, memName))
-        }
-      }
-
-      return {
-        ...sq,
-        designers: curDesigners,
-        leadDesigner: curDesigners[0] || "",
-        pos: curPos,
-        leadPo: curPos[0] || "",
-        businesses: curBusinesses,
-        leadBusiness: curBusinesses[0] || "",
-      }
+    // Đồng bộ ngược lại vào danh sách Squads (bao gồm đổi tên, đổi vai trò, đổi sản phẩm/squad)
+    const updatedSquads = applyMemberAllocationToSquads(squads, sanitizedMember, {
+      mode: "replace",
+      previousName: previousMember?.name,
+      previousRole: previousMember?.role,
+      products,
     })
 
     setSquads(updatedSquads)
     localStorage.setItem("mbbank_admin_squads", JSON.stringify(updatedSquads))
+    localStorage.setItem("ux_portal_squads_v2", JSON.stringify(updatedSquads))
+    window.dispatchEvent(new Event("storage"))
+    window.dispatchEvent(new CustomEvent("ux_data_refreshed"))
     syncMasterDataToSheet({ squads: updatedSquads, products })
 
     // Cập nhật session nếu trùng email tài khoản đang đăng nhập
@@ -2994,10 +3043,23 @@ export default function QuanLyPage() {
 
   const handleDeleteMember = async (id: string, name: string) => {
     if (confirm(`Bạn có chắc chắn muốn xóa nhân sự "${name}" khỏi danh sách quản trị?`)) {
+      const deletedMember = teamMembers.find((m) => m.id === id)
       const updatedList = teamMembers.filter((m) => m.id !== id)
       setTeamMembers(updatedList)
       localStorage.setItem("mbbank_admin_team", JSON.stringify(updatedList))
       localStorage.setItem("mbbank_team_members", JSON.stringify(updatedList))
+
+      if (deletedMember) {
+        const updatedSquads = applyMemberAllocationToSquads(squads, deletedMember, {
+          mode: "remove",
+          products,
+        })
+        setSquads(updatedSquads)
+        localStorage.setItem("mbbank_admin_squads", JSON.stringify(updatedSquads))
+        localStorage.setItem("ux_portal_squads_v2", JSON.stringify(updatedSquads))
+        syncMasterDataToSheet({ squads: updatedSquads, products })
+      }
+
       logAdminAction(
         "Xóa nhân sự",
         name,
@@ -3119,6 +3181,7 @@ export default function QuanLyPage() {
       leadDesigner: finalDesigners[0] || "",
     }
 
+    const previousSquad = squads.find((s) => s.id === editingSquad.id)
     const updated = squads.map((s) => (s.id === editingSquad.id ? updatedSquadObj : s))
     setSquads(updated)
     localStorage.setItem("mbbank_admin_squads", JSON.stringify(updated))
@@ -3127,7 +3190,8 @@ export default function QuanLyPage() {
     window.dispatchEvent(new CustomEvent("ux_data_refreshed"))
 
     // Tự động đồng bộ phân bổ nhân sự sang Bảng Nhân sự ngay lập tức
-    const syncedMembers = syncMembersWithSquads(teamMembers, updated)
+    const reconciled = reconcileMembersAfterSquadEdit(teamMembers, updated, previousSquad, updatedSquadObj)
+    const syncedMembers = syncMembersWithSquads(reconciled, updated)
     setTeamMembers(syncedMembers)
     localStorage.setItem("mbbank_admin_team", JSON.stringify(syncedMembers))
     localStorage.setItem("mbbank_team_members", JSON.stringify(syncedMembers))
@@ -3146,6 +3210,7 @@ export default function QuanLyPage() {
 
   const handleDeleteSquad = (squadId: string, squadName: string) => {
     if (!confirm(`Bạn có chắc muốn xóa Squad [${squadName}]?`)) return
+    const previousSquad = squads.find((s) => s.id === squadId)
     const updated = squads.filter((s) => s.id !== squadId)
     setSquads(updated)
     localStorage.setItem("mbbank_admin_squads", JSON.stringify(updated))
@@ -3154,7 +3219,8 @@ export default function QuanLyPage() {
     window.dispatchEvent(new CustomEvent("ux_data_refreshed"))
 
     // Tự động đồng bộ phân bổ nhân sự sang Bảng Nhân sự ngay lập tức
-    const syncedMembers = syncMembersWithSquads(teamMembers, updated)
+    const reconciled = reconcileMembersAfterSquadEdit(teamMembers, updated, previousSquad, null)
+    const syncedMembers = syncMembersWithSquads(reconciled, updated)
     setTeamMembers(syncedMembers)
     localStorage.setItem("mbbank_admin_team", JSON.stringify(syncedMembers))
     localStorage.setItem("mbbank_team_members", JSON.stringify(syncedMembers))
@@ -6808,16 +6874,40 @@ export default function QuanLyPage() {
         onClose={() => setShowAddMemberModal(false)}
         products={products}
         squads={squads}
-        onSuccess={(newMem) => {
+        onSuccess={(newMem, updatedSquads) => {
+          const incomingEmails = new Set(
+            [newMem.email, newMem.teamsEmail, newMem.personalEmail]
+              .map((item) => String(item || "").trim().toLowerCase())
+              .filter(Boolean)
+          )
           setTeamMembers((prev) => {
             const next = [
               newMem,
-              ...prev.filter((m) => m.email.toLowerCase() !== newMem.email.toLowerCase()),
+              ...prev.filter((m) => {
+                const mEmails = [m.email, m.teamsEmail, m.personalEmail]
+                  .map((item) => String(item || "").trim().toLowerCase())
+                  .filter(Boolean)
+                return !mEmails.some((item) => incomingEmails.has(item))
+              }),
             ]
             localStorage.setItem("mbbank_admin_team", JSON.stringify(next))
             localStorage.setItem("mbbank_team_members", JSON.stringify(next))
             return next
           })
+
+          setSquads((prev) => {
+            const nextSquads =
+              Array.isArray(updatedSquads) && updatedSquads.length > 0
+                ? updatedSquads
+                : applyMemberAllocationToSquads(prev, newMem, {
+                    mode: "add",
+                    products,
+                  })
+            localStorage.setItem("mbbank_admin_squads", JSON.stringify(nextSquads))
+            localStorage.setItem("ux_portal_squads_v2", JSON.stringify(nextSquads))
+            return nextSquads
+          })
+
           logAdminAction(
             "Thêm nhân sự",
             newMem.name,

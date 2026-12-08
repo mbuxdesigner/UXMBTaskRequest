@@ -5177,33 +5177,38 @@ function getOrInitTeamMembers(ss) {
 
   if (rawSettings && rawSettings.getLastRow() > 1) {
     try {
-      const dataRows = rawSettings
-        .getRange(2, 1, rawSettings.getLastRow() - 1, 2)
-        .getValues();
-      for (let i = 0; i < dataRows.length; i++) {
-        if (dataRows[i][0] === "USERS_LIST" && dataRows[i][1]) {
-          const parsed = JSON.parse(dataRows[i][1]);
-          if (Array.isArray(parsed)) {
-            parsed.forEach(function (u) {
-              const k1 = String(u.teamsEmail || "")
-                .trim()
-                .toLowerCase();
-              const k2 = String(u.personalEmail || "")
-                .trim()
-                .toLowerCase();
-              const k3 = String(u.email || "")
-                .trim()
-                .toLowerCase();
-              const k4 = String(u.name || u.displayName || "")
-                .trim()
-                .toLowerCase();
-              if (k1) rawMap[k1] = u;
-              if (k2) rawMap[k2] = u;
-              if (k3) rawMap[k3] = u;
-              if (k4) rawMap[k4] = u;
-            });
+      const masterData = readMasterDataFromSettingsSheet(rawSettings);
+      let parsed = masterData["USERS_LIST"];
+      if (!Array.isArray(parsed)) {
+        const dataRows = rawSettings
+          .getRange(2, 1, rawSettings.getLastRow() - 1, 2)
+          .getValues();
+        for (let i = 0; i < dataRows.length; i++) {
+          if (dataRows[i][0] === "USERS_LIST" && dataRows[i][1]) {
+            parsed = JSON.parse(dataRows[i][1]);
+            break;
           }
         }
+      }
+      if (Array.isArray(parsed)) {
+        parsed.forEach(function (u) {
+          const k1 = String(u.teamsEmail || "")
+            .trim()
+            .toLowerCase();
+          const k2 = String(u.personalEmail || "")
+            .trim()
+            .toLowerCase();
+          const k3 = String(u.email || "")
+            .trim()
+            .toLowerCase();
+          const k4 = String(u.name || u.displayName || "")
+            .trim()
+            .toLowerCase();
+          if (k1) rawMap[k1] = u;
+          if (k2) rawMap[k2] = u;
+          if (k3) rawMap[k3] = u;
+          if (k4) rawMap[k4] = u;
+        });
       }
     } catch (e) {}
   }
