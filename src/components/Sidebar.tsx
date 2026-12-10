@@ -28,6 +28,7 @@ import { UserAvatar } from "@/components/common/UserAvatar"
 import AddMemberModal from "@/components/common/AddMemberModal"
 import { toast } from "@/components/ui/toast"
 import { filterRequestsByRole, canRoleAccessCapability } from "@/lib/accessControl"
+import { isDoingTask } from "@/lib/taskGrouping"
 import { clearUrlHash } from "@/lib/postLoginRouting"
 import {
   getRoleNavConfig,
@@ -169,13 +170,37 @@ export default function Sidebar({
   }, [mobileOpen])
 
   useEffect(() => {
-    fetchRequests()
-      .then((reqs) => {
-        const list = filterRequestsByRole(reqs, session)
-        const inProgress = list.filter((r) => r.status === "Đang thực hiện").length
-        setActiveTaskCount(inProgress)
-      })
-      .catch(() => {})
+    let cancelled = false
+
+    const refreshActiveTaskCount = () => {
+      fetchRequests()
+        .then((reqs) => {
+          if (cancelled) return
+          const list = filterRequestsByRole(reqs, session)
+          const doingCount = list.filter(isDoingTask).length
+          setActiveTaskCount(doingCount)
+        })
+        .catch(() => {})
+    }
+
+    refreshActiveTaskCount()
+
+    const handleRealtimeUpdate = () => {
+      refreshActiveTaskCount()
+    }
+    const handleStorageUpdate = (e: StorageEvent) => {
+      if (e.key === "ux_portal_real_requests") {
+        refreshActiveTaskCount()
+      }
+    }
+
+    window.addEventListener("ux_task_realtime_update", handleRealtimeUpdate)
+    window.addEventListener("storage", handleStorageUpdate)
+    return () => {
+      cancelled = true
+      window.removeEventListener("ux_task_realtime_update", handleRealtimeUpdate)
+      window.removeEventListener("storage", handleStorageUpdate)
+    }
   }, [currentPage, session])
 
   // Close menus on outside click
@@ -393,10 +418,13 @@ export default function Sidebar({
                         <CheckSquare className={`w-5 h-5 shrink-0 ${isActive ? "text-slate-900" : "text-slate-500"}`} />
                         {!collapsed && <span className="truncate">{APP_CONTENT.sidebar.navItems.track.title}</span>}
                       </div>
-                      <span className={collapsed
-                        ? "absolute right-0.5 top-0 z-20 min-w-4 rounded-full bg-emerald-500 px-1 text-center text-[9px] font-semibold leading-4 text-white ring-2 ring-[#F9FAFB]"
-                        : "px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-medium text-xs shrink-0 relative z-10"
-                      }>
+                      <span
+                        title={`${activeTaskCount} task đang thực hiện (Doing)`}
+                        className={collapsed
+                          ? "absolute right-0.5 top-0 z-20 min-w-4 rounded-full bg-emerald-500 px-1 text-center text-[9px] font-semibold leading-4 text-white ring-2 ring-[#F9FAFB]"
+                          : "px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-medium text-xs shrink-0 relative z-10"
+                        }
+                      >
                         {activeTaskCount}
                       </span>
                     </button>

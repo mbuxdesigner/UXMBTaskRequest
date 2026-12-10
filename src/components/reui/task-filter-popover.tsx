@@ -11,13 +11,25 @@ import { springs, originPopoverVariants, useAnchorOrigin } from "@/lib/motion"
 
 export const UNASSIGNED_DESIGNER_LABEL = "Chưa phân công"
 
+const EXCLUDED_TASK_DESIGNER_VALUES = new Set([
+  "lead.cuong@mbbank.com.vn",
+  "lead.cuong@gmail.com",
+  "leader.cuong@mbbank.com.vn",
+])
+
 export function extractTaskDesigners(req: Pick<UXRequest, "assigned_designer" | "ux_owner">): string[] {
   const raw = String(req.assigned_designer || "").trim() || String(req.ux_owner || "").trim()
   if (!raw) return [UNASSIGNED_DESIGNER_LABEL]
   const names = raw
     .split(/[,;]+/)
     .map((n) => n.trim())
-    .filter((n) => n && !/^chưa phân công$/i.test(n) && !/^đang phân công$/i.test(n))
+    .filter(
+      (n) =>
+        n &&
+        !/^chưa phân công$/i.test(n) &&
+        !/^đang phân công$/i.test(n) &&
+        !EXCLUDED_TASK_DESIGNER_VALUES.has(n.toLowerCase())
+    )
   return names.length > 0 ? names : [UNASSIGNED_DESIGNER_LABEL]
 }
 

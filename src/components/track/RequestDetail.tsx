@@ -316,7 +316,19 @@ export const isMockDesigner = (name?: string, email?: string): boolean => {
   if (n === "lê hoàng nam" || e === "nam.designer@mbbank.com.vn") return true
   if (n === "phạm hải đăng" || e === "dang.designer@mbbank.com.vn") return true
   if (n === "vũ phương linh" || e === "linh.designer@mbbank.com.vn") return true
-  if (n === "nguyễn văn cường" || e === "cuong.owner@mbbank.com.vn" || e === "cuong.designowner@mbbank.com.vn") return true
+  if (
+    n === "nguyễn văn cường" ||
+    e === "cuong.owner@mbbank.com.vn" ||
+    e === "cuong.designowner@mbbank.com.vn" ||
+    e === "lead.cuong@mbbank.com.vn" ||
+    e === "lead.cuong@gmail.com" ||
+    e === "leader.cuong@mbbank.com.vn" ||
+    n === "lead.cuong@mbbank.com.vn" ||
+    n === "lead.cuong@gmail.com" ||
+    n === "leader.cuong@mbbank.com.vn"
+  ) {
+    return true
+  }
   return false
 }
 

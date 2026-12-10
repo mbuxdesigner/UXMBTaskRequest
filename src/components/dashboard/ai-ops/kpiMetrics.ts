@@ -215,6 +215,20 @@ export function parseDateMs(
   return !isNaN(parsed) && parsed > 0 ? parsed : 0
 }
 
+const EXCLUDED_REPORT_DESIGNERS = new Set([
+  "lead.cuong@mbbank.com.vn",
+  "lead.cuong@gmail.com",
+  "leader.cuong@mbbank.com.vn",
+  "lead cuong",
+  "leader cuong",
+])
+
+export function isExcludedReportDesigner(val?: unknown): boolean {
+  const lower = toSafeString(val).toLowerCase()
+  if (!lower) return false
+  return EXCLUDED_REPORT_DESIGNERS.has(lower)
+}
+
 /**
  * Trích xuất tên Designer phụ trách bài toán từ các trường assigned_designer,
  * design_owner, hoặc ux_owner, loại bỏ các giá trị placeholder và kiểm tra thứ tự ưu tiên.
@@ -226,6 +240,7 @@ export function resolveTaskDesigner(req?: UXRequest | null): string {
     if (val === null || val === undefined) return true
     const t = typeof val === "string" ? val.trim() : typeof val === "number" ? String(val) : ""
     if (!t) return true
+    if (isExcludedReportDesigner(t)) return true
     const lower = t.toLowerCase()
     return (
       lower === "chưa phân công" ||
@@ -250,7 +265,8 @@ export function resolveTaskDesigner(req?: UXRequest | null): string {
 /**
  * Trích xuất danh sách tất cả Designer thực tế phụ trách bài toán:
  * - Hỗ trợ phân tách nếu có nhiều designer (phẩy, chấm phẩy, gạch chéo)
- * - Tự động loại bỏ các placeholder ("Chưa phân công", "Chưa gán", v.v.)
+ * - Tự động loại bỏ các placeholder ("Chưa phân công", "Chưa gán", v.v.) và tài khoản mặc định bị loại trừ
+ * - Ưu tiên assigned_designer; chỉ fallback sang ux_owner / design_owner khi chưa có assigned_designer
  */
 export function extractTaskDesigners(req?: UXRequest | null): string[] {
   if (!req || typeof req !== "object") return []
@@ -259,6 +275,7 @@ export function extractTaskDesigners(req?: UXRequest | null): string[] {
     if (val === null || val === undefined) return true
     const t = typeof val === "string" ? val.trim() : typeof val === "number" ? String(val) : ""
     if (!t) return true
+    if (isExcludedReportDesigner(t)) return true
     const lower = t.toLowerCase()
     return (
       lower === "chưa phân công" ||
@@ -277,9 +294,12 @@ export function extractTaskDesigners(req?: UXRequest | null): string[] {
   }
 
   const rawCandidates: string[] = []
-  if (!isPlaceholder(req.assigned_designer)) rawCandidates.push(toSafeString(req.assigned_designer))
-  if (!isPlaceholder(req.ux_owner)) rawCandidates.push(toSafeString(req.ux_owner))
-  if (!isPlaceholder(req.design_owner)) rawCandidates.push(toSafeString(req.design_owner))
+  if (!isPlaceholder(req.assigned_designer)) {
+    rawCandidates.push(toSafeString(req.assigned_designer))
+  } else {
+    if (!isPlaceholder(req.ux_owner)) rawCandidates.push(toSafeString(req.ux_owner))
+    if (!isPlaceholder(req.design_owner)) rawCandidates.push(toSafeString(req.design_owner))
+  }
 
   const results: string[] = []
   rawCandidates.forEach((raw) => {
@@ -452,7 +472,7 @@ export function isInProgressTask(req?: UXRequest | null): boolean {
  */
 function addCanonicalDesigner(map: Map<string, string>, nameCandidate: unknown): void {
   const name = toSafeString(nameCandidate)
-  if (!name) return
+  if (!name || isExcludedReportDesigner(name)) return
   const lower = name.toLowerCase()
   if (
     lower === "admin quản trị" ||
@@ -562,6 +582,15 @@ export function getRegisteredDesigners(
           if (Array.isArray(list)) {
             list.forEach((m: any) => {
               if (m && typeof m === "object") {
+                if (
+                  isExcludedReportDesigner(m.email) ||
+                  isExcludedReportDesigner(m.teamsEmail) ||
+                  isExcludedReportDesigner(m.personalEmail) ||
+                  isExcludedReportDesigner(m.name) ||
+                  isExcludedReportDesigner(m.displayName)
+                ) {
+                  return
+                }
                 const role = String(m.role || "").toLowerCase()
                 const isDesignerRole = !role || role.includes("designer") || role.includes("design owner")
                 if (isDesignerRole) {

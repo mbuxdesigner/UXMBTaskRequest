@@ -70,10 +70,12 @@ assert(kanbanContent.includes("Snowflake"), "KanbanBoard uses Snowflake icon on 
 assert(kanbanContent.includes("Ban"), "KanbanBoard uses Ban icon on rejected card ribbon")
 console.log("  ✔ KanbanBoard.tsx renders dedicated ribbons and borders for frozen and rejected tasks.")
 
-// 6. Check SolutionAgentsTable.tsx grouping and status display
+// 6. Check SolutionAgentsTable.tsx & taskGrouping.ts grouping and status display
 console.log("\n▶ [Test 6] Verifying SolutionAgentsTable.tsx grouping and badge rendering...")
 const agentsTableContent = fs.readFileSync(path.join(ROOT, "src/components/track/SolutionAgentsTable.tsx"), "utf-8")
-assert(agentsTableContent.includes('status === "từ chối"') && agentsTableContent.includes('status === "rejected"'), "SolutionAgentsTable maps rejected tasks to terminal completed group")
+const taskGroupingContent = fs.readFileSync(path.join(ROOT, "src/lib/taskGrouping.ts"), "utf-8")
+assert(agentsTableContent.includes('from "@/lib/taskGrouping"'), "SolutionAgentsTable must import getTaskGroup from @/lib/taskGrouping")
+assert(taskGroupingContent.includes('status === "từ chối"') && taskGroupingContent.includes('status === "rejected"'), "taskGrouping maps rejected tasks to terminal completed group")
 assert(agentsTableContent.includes('pendingInfo.type === "frozen"'), "SolutionAgentsTable handles frozen badge style")
 assert(agentsTableContent.includes('pendingInfo.type === "rejected"'), "SolutionAgentsTable handles rejected badge style")
 assert(agentsTableContent.includes("bg-cyan-50"), "SolutionAgentsTable applies cyan color to frozen badge")

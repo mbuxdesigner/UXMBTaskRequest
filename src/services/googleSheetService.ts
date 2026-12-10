@@ -331,6 +331,18 @@ export function parseDateTimeToMs(ts?: string): number {
   return isNaN(parsed) ? 0 : parsed
 }
 
+const EXCLUDED_DEFAULT_USER_EMAILS = new Set([
+  "lead.cuong@mbbank.com.vn",
+  "lead.cuong@gmail.com",
+  "leader.cuong@mbbank.com.vn",
+])
+
+function sanitizeExcludedUserValue(raw: unknown): string {
+  const value = String(raw || "").trim()
+  if (!value) return ""
+  return EXCLUDED_DEFAULT_USER_EMAILS.has(value.toLowerCase()) ? "" : value
+}
+
 /**
  * Normalizes raw object from Google Sheet into a complete UXRequest object
  */
@@ -430,10 +442,10 @@ export function normalizeSheetRequest(data: any): UXRequest {
     preferred_squad: cleanSquad,
     requester_email: String(data.requester_email || ""),
     requester_name: getMemberDisplayName(String(data.requester_name || ""), String(data.requester_email || "")),
-    assigned_designer: data.assigned_designer ? String(data.assigned_designer) : "",
-    design_owner: String(data.design_owner || "lead.cuong@mbbank.com.vn"),
+    assigned_designer: sanitizeExcludedUserValue(data.assigned_designer),
+    design_owner: sanitizeExcludedUserValue(data.design_owner),
     squad_name: cleanSquad,
-    ux_owner: data.ux_owner ? String(data.ux_owner) : "Chưa phân công",
+    ux_owner: sanitizeExcludedUserValue(data.ux_owner) || "Chưa phân công",
     doc_link: rawDocLink,
     doc_links: docLinks,
     attachments: attachments,
