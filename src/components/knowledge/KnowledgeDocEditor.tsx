@@ -294,11 +294,7 @@ export function KnowledgeDocEditor({
       {/* 2-Column Editorial Studio */}
       <div className="flex flex-col xl:flex-row items-start gap-5">
         {/* LEFT: Clean Document Sheet */}
-        <motion.div
-          layout="position"
-          transition={springs.gentle}
-          className="flex-1 min-w-0 w-full rounded-2xl border border-slate-200/80 bg-white shadow-2xs overflow-visible min-h-[calc(100vh-148px)]"
-        >
+        <div className="flex-1 min-w-0 w-full rounded-2xl border border-slate-200/80 bg-white shadow-2xs overflow-visible min-h-[calc(100vh-148px)]">
           <AnimatePresence initial={false}>
             {coverUrl && (
               <motion.div
@@ -421,7 +417,7 @@ export function KnowledgeDocEditor({
               </motion.div>
             </AnimatePresence>
           </div>
-        </motion.div>
+        </div>
 
         {/* RIGHT: Docked Settings Panel */}
         <AnimatePresence initial={false}>

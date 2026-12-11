@@ -106,38 +106,37 @@ function AutoSizeTextarea({
   className?: string
   textareaRef?: (el: HTMLTextAreaElement | null) => void
 }) {
-  const innerRef = useRef<HTMLTextAreaElement | null>(null)
-
-  const resize = useCallback(() => {
-    const el = innerRef.current
-    if (!el) return
-    el.style.height = "auto"
-    el.style.height = `${Math.max(el.scrollHeight, 24)}px`
-  }, [])
-
-  useEffect(() => {
-    resize()
-  }, [value, resize])
+  const mirrorText = value ? (value.endsWith("\n") ? `${value} ` : value) : " "
 
   return (
-    <textarea
-      ref={(el) => {
-        innerRef.current = el
-        textareaRef?.(el)
-      }}
-      rows={1}
-      value={value}
-      onChange={(e) => {
-        onChange(e)
-        resize()
-      }}
-      onKeyDown={onKeyDown}
-      onSelect={onSelect}
-      onPaste={onPaste}
-      onFocus={onFocus}
-      placeholder={placeholder}
-      className={cn("w-full resize-none overflow-hidden bg-transparent focus:outline-none", className)}
-    />
+    <div className="grid w-full">
+      <div
+        aria-hidden="true"
+        className={cn(
+          "col-start-1 row-start-1 invisible whitespace-pre-wrap break-words pointer-events-none select-none",
+          className,
+        )}
+      >
+        {mirrorText}
+      </div>
+      <textarea
+        ref={(el) => {
+          textareaRef?.(el)
+        }}
+        rows={1}
+        value={value}
+        onChange={onChange}
+        onKeyDown={onKeyDown}
+        onSelect={onSelect}
+        onPaste={onPaste}
+        onFocus={onFocus}
+        placeholder={placeholder}
+        className={cn(
+          "col-start-1 row-start-1 w-full h-full resize-none overflow-hidden bg-transparent focus:outline-none",
+          className,
+        )}
+      />
+    </div>
   )
 }
 
@@ -172,18 +171,80 @@ export function NotionBlockEditor({
   const [dropTargetBlockId, setDropTargetBlockId] = useState<string | null>(null)
   const [mermaidPreviewIds, setMermaidPreviewIds] = useState<Record<string, boolean>>({})
   const [uploadingBlockId, setUploadingBlockId] = useState<string | null>(null)
+  const [isLayoutAnimating, setIsLayoutAnimating] = useState(false)
 
   const inputRefs = useRef<Record<string, HTMLTextAreaElement | null>>({})
   const editorContainerRef = useRef<HTMLDivElement>(null)
+  const blocksRef = useRef(blocks)
+  const onChangeRef = useRef(onChange)
+  const pendingEmitRef = useRef<"none" | "debounced" | "immediate">("none")
+  const emitTimerRef = useRef<number | null>(null)
+  const layoutTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    blocksRef.current = blocks
+  }, [blocks])
+
+  useEffect(() => {
+    onChangeRef.current = onChange
+  }, [onChange])
 
   // Sync if value changes externally (e.g., switching from Markdown mode)
   useEffect(() => {
     if (value !== lastEmittedRef.current) {
       const parsed = markdownToBlocks(value)
       lastEmittedRef.current = blocksToMarkdown(parsed)
+      pendingEmitRef.current = "none"
       setBlocks(parsed)
     }
   }, [value])
+
+  // Flush pending markdown serialization cleanly outside render/state updaters
+  useEffect(() => {
+    const mode = pendingEmitRef.current
+    if (mode === "none") return
+
+    if (emitTimerRef.current !== null) {
+      window.clearTimeout(emitTimerRef.current)
+      emitTimerRef.current = null
+    }
+
+    if (mode === "immediate") {
+      pendingEmitRef.current = "none"
+      const md = blocksToMarkdown(blocks)
+      lastEmittedRef.current = md
+      onChangeRef.current(md)
+      return
+    }
+
+    emitTimerRef.current = window.setTimeout(() => {
+      pendingEmitRef.current = "none"
+      emitTimerRef.current = null
+      const md = blocksToMarkdown(blocksRef.current)
+      lastEmittedRef.current = md
+      onChangeRef.current(md)
+    }, 120)
+  }, [blocks])
+
+  // Ensure any pending edits are flushed synchronously if editor unmounts (e.g. switching to Markdown/Preview or Save)
+  useEffect(() => {
+    return () => {
+      if (emitTimerRef.current !== null) {
+        window.clearTimeout(emitTimerRef.current)
+        emitTimerRef.current = null
+      }
+      if (layoutTimerRef.current !== null) {
+        window.clearTimeout(layoutTimerRef.current)
+        layoutTimerRef.current = null
+      }
+      if (pendingEmitRef.current !== "none") {
+        pendingEmitRef.current = "none"
+        const md = blocksToMarkdown(blocksRef.current)
+        lastEmittedRef.current = md
+        onChangeRef.current(md)
+      }
+    }
+  }, [])
 
   // Close menus when clicking outside or pressing Escape
   useEffect(() => {
@@ -209,18 +270,35 @@ export function NotionBlockEditor({
     }
   }, [])
 
+  const triggerLayoutAnimation = useCallback(() => {
+    setIsLayoutAnimating(true)
+    if (layoutTimerRef.current !== null) {
+      window.clearTimeout(layoutTimerRef.current)
+    }
+    layoutTimerRef.current = window.setTimeout(() => {
+      layoutTimerRef.current = null
+      setIsLayoutAnimating(false)
+    }, 360)
+  }, [])
+
   const commitBlocks = useCallback(
-    (updater: DocBlock[] | ((prev: DocBlock[]) => DocBlock[])) => {
+    (
+      updater: DocBlock[] | ((prev: DocBlock[]) => DocBlock[]),
+      options?: { structural?: boolean },
+    ) => {
+      if (options?.structural) {
+        triggerLayoutAnimation()
+        pendingEmitRef.current = "immediate"
+      } else if (pendingEmitRef.current !== "immediate") {
+        pendingEmitRef.current = "debounced"
+      }
+
       setBlocks((prev) => {
         const nextRaw = typeof updater === "function" ? updater(prev) : updater
-        const next = nextRaw.length > 0 ? nextRaw : [createBlock("paragraph")]
-        const md = blocksToMarkdown(next)
-        lastEmittedRef.current = md
-        onChange(md)
-        return next
+        return nextRaw.length > 0 ? nextRaw : [createBlock("paragraph")]
       })
     },
-    [onChange],
+    [triggerLayoutAnimation],
   )
 
   const focusBlock = useCallback((blockId: string, cursorPos?: "start" | "end" | number) => {
@@ -266,34 +344,37 @@ export function NotionBlockEditor({
       })
 
       let focusId = blockId
-      commitBlocks((prev) => {
-        const idx = prev.findIndex((b) => b.id === blockId)
-        if (idx < 0) return prev
-        if (insertNewBelow) {
-          focusId = created.id
+      commitBlocks(
+        (prev) => {
+          const idx = prev.findIndex((b) => b.id === blockId)
+          if (idx < 0) return prev
+          if (insertNewBelow) {
+            focusId = created.id
+            const next = [...prev]
+            next.splice(idx + 1, 0, created)
+            if (cmd.type === "divider") {
+              const trailing = createBlock("paragraph")
+              next.splice(idx + 2, 0, trailing)
+              focusId = trailing.id
+            }
+            return next
+          }
+
           const next = [...prev]
-          next.splice(idx + 1, 0, created)
+          next[idx] = {
+            ...created,
+            id: blockId,
+            text: cmd.presetText ?? "",
+          }
           if (cmd.type === "divider") {
             const trailing = createBlock("paragraph")
-            next.splice(idx + 2, 0, trailing)
+            next.splice(idx + 1, 0, trailing)
             focusId = trailing.id
           }
           return next
-        }
-
-        const next = [...prev]
-        next[idx] = {
-          ...created,
-          id: blockId,
-          text: cmd.presetText ?? "",
-        }
-        if (cmd.type === "divider") {
-          const trailing = createBlock("paragraph")
-          next.splice(idx + 1, 0, trailing)
-          focusId = trailing.id
-        }
-        return next
-      })
+        },
+        { structural: true },
+      )
 
       setSlashMenu(null)
       if (cmd.type !== "image" && cmd.type !== "table") {
@@ -339,12 +420,14 @@ export function NotionBlockEditor({
       ]
       for (const rule of autoMap) {
         if (rule.pattern.test(nextText)) {
-          commitBlocks((prev) =>
-            prev.map((b) =>
-              b.id === block.id
-                ? { ...b, type: rule.type, text: "", checked: rule.type === "todo" ? false : undefined }
-                : b,
-            ),
+          commitBlocks(
+            (prev) =>
+              prev.map((b) =>
+                b.id === block.id
+                  ? { ...b, type: rule.type, text: "", checked: rule.type === "todo" ? false : undefined }
+                  : b,
+              ),
+            { structural: true },
           )
           setSlashMenu(null)
           focusBlock(block.id, "start")
@@ -354,22 +437,27 @@ export function NotionBlockEditor({
 
       if (nextText === "---") {
         const trailing = createBlock("paragraph")
-        commitBlocks((prev) => {
-          const idx = prev.findIndex((b) => b.id === block.id)
-          if (idx < 0) return prev
-          const next = [...prev]
-          next[idx] = { ...block, type: "divider", text: "" }
-          next.splice(idx + 1, 0, trailing)
-          return next
-        })
+        commitBlocks(
+          (prev) => {
+            const idx = prev.findIndex((b) => b.id === block.id)
+            if (idx < 0) return prev
+            const next = [...prev]
+            next[idx] = { ...block, type: "divider", text: "" }
+            next.splice(idx + 1, 0, trailing)
+            return next
+          },
+          { structural: true },
+        )
         focusBlock(trailing.id, "start")
         return
       }
 
       if (/^```([a-z0-9]*)$/i.test(nextText) && nextText.length >= 3 && nextText.endsWith(" ")) {
         const lang = nextText.slice(3).trim() || "ts"
-        commitBlocks((prev) =>
-          prev.map((b) => (b.id === block.id ? { ...b, type: "code", language: lang, text: "" } : b)),
+        commitBlocks(
+          (prev) =>
+            prev.map((b) => (b.id === block.id ? { ...b, type: "code", language: lang, text: "" } : b)),
+          { structural: true },
         )
         focusBlock(block.id, "start")
         return
@@ -457,11 +545,14 @@ export function NotionBlockEditor({
         if (e.metaKey || e.ctrlKey) {
           e.preventDefault()
           const nextBlk = createBlock("paragraph")
-          commitBlocks((prev) => {
-            const copy = [...prev]
-            copy.splice(index + 1, 0, nextBlk)
-            return copy
-          })
+          commitBlocks(
+            (prev) => {
+              const copy = [...prev]
+              copy.splice(index + 1, 0, nextBlk)
+              return copy
+            },
+            { structural: true },
+          )
           focusBlock(nextBlk.id, "start")
         }
         return
@@ -475,8 +566,10 @@ export function NotionBlockEditor({
         (block.type === "bullet" || block.type === "numbered" || block.type === "todo") &&
         !block.text.trim()
       ) {
-        commitBlocks((prev) =>
-          prev.map((b) => (b.id === block.id ? { ...b, type: "paragraph", checked: undefined } : b)),
+        commitBlocks(
+          (prev) =>
+            prev.map((b) => (b.id === block.id ? { ...b, type: "paragraph", checked: undefined } : b)),
+          { structural: true },
         )
         focusBlock(block.id, "start")
         return
@@ -492,12 +585,15 @@ export function NotionBlockEditor({
           : "paragraph"
       const newBlock = createBlock(nextType, { text: after })
 
-      commitBlocks((prev) => {
-        const copy = [...prev]
-        copy[index] = { ...block, text: before }
-        copy.splice(index + 1, 0, newBlock)
-        return copy
-      })
+      commitBlocks(
+        (prev) => {
+          const copy = [...prev]
+          copy[index] = { ...block, text: before }
+          copy.splice(index + 1, 0, newBlock)
+          return copy
+        },
+        { structural: true },
+      )
       focusBlock(newBlock.id, "start")
       return
     }
@@ -508,10 +604,12 @@ export function NotionBlockEditor({
       if (el.selectionStart === 0 && el.selectionEnd === 0) {
         if (block.type !== "paragraph") {
           e.preventDefault()
-          commitBlocks((prev) =>
-            prev.map((b) =>
-              b.id === block.id ? { ...b, type: "paragraph", checked: undefined } : b,
-            ),
+          commitBlocks(
+            (prev) =>
+              prev.map((b) =>
+                b.id === block.id ? { ...b, type: "paragraph", checked: undefined } : b,
+              ),
+            { structural: true },
           )
           focusBlock(block.id, "start")
           return
@@ -520,7 +618,7 @@ export function NotionBlockEditor({
           const prevBlk = blocks[index - 1]
           if (!block.text) {
             e.preventDefault()
-            commitBlocks((prev) => prev.filter((b) => b.id !== block.id))
+            commitBlocks((prev) => prev.filter((b) => b.id !== block.id), { structural: true })
             focusBlock(prevBlk.id, "end")
           } else if (
             prevBlk.type === "paragraph" ||
@@ -533,11 +631,14 @@ export function NotionBlockEditor({
           ) {
             e.preventDefault()
             const joinPos = prevBlk.text.length
-            commitBlocks((prev) => {
-              const copy = prev.filter((b) => b.id !== block.id)
-              copy[index - 1] = { ...prevBlk, text: prevBlk.text + block.text }
-              return copy
-            })
+            commitBlocks(
+              (prev) => {
+                const copy = prev.filter((b) => b.id !== block.id)
+                copy[index - 1] = { ...prevBlk, text: prevBlk.text + block.text }
+                return copy
+              },
+              { structural: true },
+            )
             focusBlock(prevBlk.id, joinPos)
           }
         }
@@ -593,15 +694,18 @@ export function NotionBlockEditor({
 
   const moveBlock = (fromId: string, toId: string) => {
     if (fromId === toId) return
-    commitBlocks((prev) => {
-      const fromIdx = prev.findIndex((b) => b.id === fromId)
-      const toIdx = prev.findIndex((b) => b.id === toId)
-      if (fromIdx < 0 || toIdx < 0) return prev
-      const copy = [...prev]
-      const [moved] = copy.splice(fromIdx, 1)
-      copy.splice(toIdx, 0, moved)
-      return copy
-    })
+    commitBlocks(
+      (prev) => {
+        const fromIdx = prev.findIndex((b) => b.id === fromId)
+        const toIdx = prev.findIndex((b) => b.id === toId)
+        if (fromIdx < 0 || toIdx < 0) return prev
+        const copy = [...prev]
+        const [moved] = copy.splice(fromIdx, 1)
+        copy.splice(toIdx, 0, moved)
+        return copy
+      },
+      { structural: true },
+    )
   }
 
   let runningNumber = 0
@@ -619,21 +723,26 @@ export function NotionBlockEditor({
     let focusId = created.id
     if (targetBlk && targetBlk.type === "paragraph" && !targetBlk.text.trim()) {
       focusId = targetBlk.id
-      commitBlocks((prev) =>
-        prev.map((b) => (b.id === targetBlk.id ? { ...created, id: targetBlk.id } : b)),
+      commitBlocks(
+        (prev) =>
+          prev.map((b) => (b.id === targetBlk.id ? { ...created, id: targetBlk.id } : b)),
+        { structural: true },
       )
     } else {
-      commitBlocks((prev) => {
-        const copy = [...prev]
-        const insertAt = targetIdx >= 0 ? targetIdx + 1 : copy.length
-        copy.splice(insertAt, 0, created)
-        if (cmd.type === "divider") {
-          const trailing = createBlock("paragraph")
-          copy.splice(insertAt + 1, 0, trailing)
-          focusId = trailing.id
-        }
-        return copy
-      })
+      commitBlocks(
+        (prev) => {
+          const copy = [...prev]
+          const insertAt = targetIdx >= 0 ? targetIdx + 1 : copy.length
+          copy.splice(insertAt, 0, created)
+          if (cmd.type === "divider") {
+            const trailing = createBlock("paragraph")
+            copy.splice(insertAt + 1, 0, trailing)
+            focusId = trailing.id
+          }
+          return copy
+        },
+        { structural: true },
+      )
     }
     if (cmd.type !== "image" && cmd.type !== "table") {
       focusBlock(focusId, "end")
@@ -711,6 +820,7 @@ export function NotionBlockEditor({
         })}
       </div>
 
+      <AnimatePresence initial={false}>
       {blocks.map((block, index) => {
         if (block.type === "numbered") {
           runningNumber = blocks[index - 1]?.type === "numbered" ? runningNumber + 1 : 1
@@ -722,6 +832,8 @@ export function NotionBlockEditor({
         const isActionOpen = actionMenu?.blockId === block.id
         const isSelectionOpen = selectionBar?.blockId === block.id
         const isFocused = focusedBlockId === block.id
+        const isDragging = draggedBlockId === block.id
+        const isDropTarget = dropTargetBlockId === block.id
         const blockTextCls =
           block.textColor && block.textColor !== "default"
             ? BLOCK_TEXT_COLORS[block.textColor]?.textClass
@@ -734,9 +846,20 @@ export function NotionBlockEditor({
         return (
           <motion.div
             key={block.id}
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.16, ease: easings.easeOutCubic }}
+            layout={isLayoutAnimating ? "position" : false}
+            initial={{ opacity: 0, y: -6, scale: 0.99 }}
+            animate={{
+              opacity: isDragging ? 0.4 : 1,
+              y: 0,
+              scale: isDragging ? 0.99 : 1,
+            }}
+            exit={{ opacity: 0, height: 0, y: -4, overflow: "hidden" }}
+            transition={{
+              layout: springs.snappy,
+              opacity: { duration: 0.16 },
+              y: springs.snappy,
+              height: { duration: 0.18, ease: easings.easeOutCubic },
+            }}
             onDragOver={(e) => {
               if (!draggedBlockId || draggedBlockId === block.id) return
               e.preventDefault()
@@ -755,19 +878,35 @@ export function NotionBlockEditor({
               "group relative flex items-start rounded-lg py-0.5 transition-colors",
               blockBgCls && `${blockBgCls} px-2.5 py-1.5`,
               blockTextCls,
-              dropTargetBlockId === block.id && "border-t-2 border-blue-500",
               isActionOpen
                 ? "bg-blue-50/90 ring-1 ring-blue-200/90"
                 : !blockBgCls && isFocused && "bg-slate-50/60",
             )}
           >
+            {/* Animated Notion Drop Indicator */}
+            <AnimatePresence>
+              {isDropTarget && (
+                <motion.div
+                  initial={{ opacity: 0, scaleX: 0.75 }}
+                  animate={{ opacity: 1, scaleX: 1 }}
+                  exit={{ opacity: 0, scaleX: 0.85 }}
+                  transition={springs.snappy}
+                  style={{ transformOrigin: "left center" }}
+                  className="pointer-events-none absolute -top-0.5 inset-x-0 z-30 flex items-center"
+                >
+                  <span className="h-2 w-2 rounded-full bg-blue-500 shrink-0 -ml-1" />
+                  <span className="h-[2px] flex-1 bg-blue-500 rounded-full" />
+                </motion.div>
+              )}
+            </AnimatePresence>
+
             {/* Left Notion Gutter (+ and Drag Handle) in margin on sm+ so text aligns flush with page title */}
             <div
               className={cn(
-                "flex shrink-0 items-center gap-0.5 pt-1 transition-opacity sm:absolute sm:-left-11 sm:top-0.5",
+                "flex shrink-0 items-center gap-0.5 pt-1 transition-all duration-150 sm:absolute sm:-left-11 sm:top-0.5",
                 isFocused || isActionOpen
-                  ? "opacity-100"
-                  : "opacity-0 group-hover:opacity-100 focus-within:opacity-100",
+                  ? "opacity-100 translate-x-0"
+                  : "opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 focus-within:opacity-100 focus-within:translate-x-0",
               )}
             >
               <button
@@ -777,7 +916,7 @@ export function NotionBlockEditor({
                 onClick={() =>
                   setSlashMenu({ blockId: block.id, query: "", insertNewBelow: true })
                 }
-                className="flex h-6 w-5 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                className="flex h-6 w-5 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 active:scale-90 transition-all cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" />
               </button>
@@ -1222,13 +1361,17 @@ export function NotionBlockEditor({
                     </span>
                   )}
                   {block.type === "todo" && (
-                    <button
+                    <motion.button
                       type="button"
+                      whileTap={{ scale: 0.84 }}
+                      transition={springs.snappy}
                       onClick={() =>
-                        commitBlocks((prev) =>
-                          prev.map((b) =>
-                            b.id === block.id ? { ...b, checked: !b.checked } : b,
-                          ),
+                        commitBlocks(
+                          (prev) =>
+                            prev.map((b) =>
+                              b.id === block.id ? { ...b, checked: !b.checked } : b,
+                            ),
+                          { structural: true },
                         )
                       }
                       className={cn(
@@ -1238,8 +1381,20 @@ export function NotionBlockEditor({
                           : "border-slate-300 bg-white hover:border-slate-500",
                       )}
                     >
-                      {block.checked && <Check className="h-3 w-3 stroke-[3]" />}
-                    </button>
+                      <AnimatePresence initial={false}>
+                        {block.checked && (
+                          <motion.span
+                            initial={{ scale: 0.4, opacity: 0 }}
+                            animate={{ scale: 1, opacity: 1 }}
+                            exit={{ scale: 0.4, opacity: 0 }}
+                            transition={springs.bouncy}
+                            className="inline-flex items-center justify-center"
+                          >
+                            <Check className="h-3 w-3 stroke-[3]" />
+                          </motion.span>
+                        )}
+                      </AnimatePresence>
+                    </motion.button>
                   )}
 
                   <AutoSizeTextarea
@@ -1327,14 +1482,21 @@ export function NotionBlockEditor({
                             onMouseEnter={() => setSlashActiveIdx(cmdIdx)}
                             onClick={() => applySlashCommand(cmd)}
                             className={cn(
-                              "flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors cursor-pointer",
-                              isActive ? "bg-slate-100 text-slate-950" : "text-slate-700 hover:bg-slate-50",
+                              "relative flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors cursor-pointer",
+                              isActive ? "text-slate-950" : "text-slate-700 hover:bg-slate-50",
                             )}
                           >
-                            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600">
+                            {isActive && (
+                              <motion.span
+                                layoutId="notion-slash-active-bg"
+                                transition={springs.indicator}
+                                className="absolute inset-0 rounded-lg bg-slate-100"
+                              />
+                            )}
+                            <div className="relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600">
                               <Icon className="h-3.5 w-3.5" />
                             </div>
-                            <div className="min-w-0">
+                            <div className="relative z-10 min-w-0">
                               <p className="text-xs font-semibold truncate">{cmd.label}</p>
                               <p className="text-[11px] text-slate-400 truncate">{cmd.description}</p>
                             </div>
@@ -1349,6 +1511,7 @@ export function NotionBlockEditor({
           </motion.div>
         )
       })}
+      </AnimatePresence>
 
       {/* Bottom Click Zone */}
       <div
@@ -1358,7 +1521,7 @@ export function NotionBlockEditor({
             focusBlock(last.id, "start")
           } else {
             const appended = createBlock("paragraph")
-            commitBlocks((prev) => [...prev, appended])
+            commitBlocks((prev) => [...prev, appended], { structural: true })
             focusBlock(appended.id, "start")
           }
         }}
@@ -1476,20 +1639,22 @@ export function NotionBlockEditor({
                                     key={opt.type}
                                     type="button"
                                     onClick={() => {
-                                      commitBlocks((prev) =>
-                                        prev.map((b) =>
-                                          b.id === targetBlk.id
-                                            ? {
-                                                ...b,
-                                                type: opt.type,
-                                                checked: opt.type === "todo" ? false : b.checked,
-                                                calloutKind:
-                                                  opt.type === "callout" ? b.calloutKind || "NOTE" : b.calloutKind,
-                                                language:
-                                                  opt.type === "code" ? b.language || "ts" : b.language,
-                                              }
-                                            : b,
-                                        ),
+                                      commitBlocks(
+                                        (prev) =>
+                                          prev.map((b) =>
+                                            b.id === targetBlk.id
+                                              ? {
+                                                  ...b,
+                                                  type: opt.type,
+                                                  checked: opt.type === "todo" ? false : b.checked,
+                                                  calloutKind:
+                                                    opt.type === "callout" ? b.calloutKind || "NOTE" : b.calloutKind,
+                                                  language:
+                                                    opt.type === "code" ? b.language || "ts" : b.language,
+                                                }
+                                              : b,
+                                          ),
+                                        { structural: true },
                                       )
                                       setActionMenu(null)
                                       setActionSubmenu(null)
@@ -1643,11 +1808,14 @@ export function NotionBlockEditor({
                         type="button"
                         onClick={() => {
                           const dup = createBlock(targetBlk.type, { ...targetBlk, id: undefined })
-                          commitBlocks((prev) => {
-                            const copy = [...prev]
-                            copy.splice(targetIdx + 1, 0, dup)
-                            return copy
-                          })
+                          commitBlocks(
+                            (prev) => {
+                              const copy = [...prev]
+                              copy.splice(targetIdx + 1, 0, dup)
+                              return copy
+                            },
+                            { structural: true },
+                          )
                           setActionMenu(null)
                           setActionSubmenu(null)
                         }}
@@ -1701,7 +1869,9 @@ export function NotionBlockEditor({
                       <button
                         type="button"
                         onClick={() => {
-                          commitBlocks((prev) => prev.filter((b) => b.id !== targetBlk.id))
+                          commitBlocks((prev) => prev.filter((b) => b.id !== targetBlk.id), {
+                            structural: true,
+                          })
                           setActionMenu(null)
                           setActionSubmenu(null)
                         }}
