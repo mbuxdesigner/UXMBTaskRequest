@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
+import { normalizeDriveImageUrl } from "@/lib/driveImageUrl"
 import { motion, AnimatePresence } from "framer-motion"
 import {
   ArrowDown,
@@ -113,7 +114,7 @@ function AutoSizeTextarea({
       <div
         aria-hidden="true"
         className={cn(
-          "col-start-1 row-start-1 invisible whitespace-pre-wrap break-words pointer-events-none select-none",
+          "col-start-1 row-start-1 m-0 invisible whitespace-pre-wrap break-words pointer-events-none select-none",
           className,
         )}
       >
@@ -132,7 +133,7 @@ function AutoSizeTextarea({
         onFocus={onFocus}
         placeholder={placeholder}
         className={cn(
-          "col-start-1 row-start-1 w-full h-full resize-none overflow-hidden bg-transparent focus:outline-none",
+          "col-start-1 row-start-1 m-0 w-full resize-none overflow-hidden bg-transparent focus:outline-none",
           className,
         )}
       />
@@ -799,6 +800,7 @@ export function NotionBlockEditor({
                                   : id === "mermaid"
                                     ? "Mermaid"
                                     : "Kẻ ngang"
+          const isHeadingIconOnly = id === "h1" || id === "h2" || id === "h3"
           return (
             <motion.button
               key={id}
@@ -807,14 +809,19 @@ export function NotionBlockEditor({
               whileTap={{ scale: 0.93 }}
               transition={springs.snappy}
               title={cmd.description}
+              aria-label={shortLabel}
               onMouseDown={(e) => {
                 e.preventDefault()
                 quickInsertBlock(cmd)
               }}
               className="inline-flex items-center gap-1 rounded-lg border border-slate-200/80 bg-slate-50/70 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-950 transition-colors cursor-pointer"
             >
-              <Icon className="h-3 w-3 text-slate-500" />
-              <span>{shortLabel}</span>
+              <Icon
+                className={cn(
+                  isHeadingIconOnly ? "h-3.5 w-3.5 text-slate-600" : "h-3 w-3 text-slate-500",
+                )}
+              />
+              {!isHeadingIconOnly && <span>{shortLabel}</span>}
             </motion.button>
           )
         })}
@@ -1031,7 +1038,7 @@ export function NotionBlockEditor({
                 <div className="my-1 rounded-xl border border-slate-200/90 bg-slate-50/50 p-3 space-y-2.5">
                   {block.imageUrl ? (
                     <img
-                      src={block.imageUrl}
+                      src={normalizeDriveImageUrl(block.imageUrl)}
                       alt={block.caption || "Knowledge image"}
                       className="max-h-80 w-full rounded-lg object-contain bg-white border border-slate-100"
                     />
@@ -1351,7 +1358,14 @@ export function NotionBlockEditor({
                 block.type === "bullet" ||
                 block.type === "numbered" ||
                 block.type === "todo") && (
-                <div className="flex items-start gap-2.5">
+                <div
+                  className={cn(
+                    "flex items-start gap-2.5",
+                    block.type === "h1" && "mt-3 mb-0.5",
+                    block.type === "h2" && "mt-2.5 mb-0.5",
+                    block.type === "h3" && "mt-2",
+                  )}
+                >
                   {block.type === "bullet" && (
                     <span className="mt-2.5 h-1.5 w-1.5 rounded-full bg-slate-700 shrink-0" />
                   )}
@@ -1434,10 +1448,10 @@ export function NotionBlockEditor({
                     className={cn(
                       "leading-relaxed",
                       block.type === "h1" &&
-                        "mt-3 mb-0.5 text-2xl sm:text-3xl font-bold text-slate-950 tracking-tight",
+                        "text-2xl sm:text-[30px] leading-[1.3] font-bold text-slate-950 tracking-tight",
                       block.type === "h2" &&
-                        "mt-2.5 mb-0.5 text-xl sm:text-2xl font-semibold text-slate-900 tracking-tight",
-                      block.type === "h3" && "mt-2 text-lg font-semibold text-slate-900",
+                        "text-xl sm:text-[24px] leading-[1.35] font-semibold text-slate-900 tracking-tight",
+                      block.type === "h3" && "text-lg leading-[1.4] font-semibold text-slate-900",
                       block.type === "paragraph" && "text-base text-slate-700 leading-7",
                       (block.type === "bullet" || block.type === "numbered") &&
                         "text-base text-slate-700 leading-7",

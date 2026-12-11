@@ -31,6 +31,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { toast } from "@/components/ui/toast"
 import { easings, springs } from "@/lib/motion"
+import { normalizeDriveImageUrl } from "@/lib/driveImageUrl"
 import { cn } from "@/lib/utils"
 
 interface KnowledgeDocEditorProps {
@@ -108,6 +109,7 @@ export function KnowledgeDocEditor({
   const [uploadingCover, setUploadingCover] = useState(false)
 
   const coverInputRef = useRef<HTMLInputElement>(null)
+  const summaryRef = useRef<HTMLTextAreaElement>(null)
 
   const wordCount = useMemo(() => {
     const clean = content
@@ -117,13 +119,35 @@ export function KnowledgeDocEditor({
     return clean ? clean.split(/\s+/).filter(Boolean).length : 0
   }, [content])
 
+  const ensureImageFileName = (file: File): File => {
+    if (/\.[a-z0-9]+$/i.test(file.name)) return file
+    const extByMime: Record<string, string> = {
+      "image/png": "png",
+      "image/jpeg": "jpg",
+      "image/jpg": "jpg",
+      "image/webp": "webp",
+      "image/gif": "gif",
+      "image/svg+xml": "svg",
+    }
+    const ext = extByMime[file.type.toLowerCase()] || "png"
+    const base = (file.name || `image_${Date.now()}`).replace(/\.+$/, "")
+    return new File([file], `${base}.${ext}`, { type: file.type || `image/${ext}` })
+  }
+
   const uploadDriveImage = async (file: File): Promise<string | null> => {
     try {
-      const res = await uploadFileToDrive(file, "UX_Knowledge_Hub")
-      const uploadedUrl = res?.fileUrl || res?.thumbnailUrl || res?.downloadUrl
-      if (res?.success && uploadedUrl) {
-        toast.success("Đã tải ảnh lên Drive", file.name)
-        return uploadedUrl
+      const uploadFile = ensureImageFileName(file)
+      const res = await uploadFileToDrive(uploadFile, "UX_Knowledge_Hub")
+      const rawUrl =
+        res?.thumbnailUrl ||
+        (res?.fileId
+          ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(res.fileId)}&sz=w1600`
+          : undefined) ||
+        res?.fileUrl ||
+        res?.downloadUrl
+      if (res?.success && rawUrl) {
+        toast.success("Đã tải ảnh lên Drive", uploadFile.name)
+        return normalizeDriveImageUrl(rawUrl)
       }
       toast.error("Không thể tải ảnh", res?.error || "Vui lòng thử lại.")
       return null
@@ -306,7 +330,7 @@ export function KnowledgeDocEditor({
               >
                 <div className="group relative h-44 sm:h-56 w-full overflow-hidden border-b border-slate-100 bg-slate-100">
                   <img
-                    src={coverUrl}
+                    src={normalizeDriveImageUrl(coverUrl)}
                     alt={title || "Cover"}
                     className="size-full object-cover"
                   />
@@ -357,23 +381,46 @@ export function KnowledgeDocEditor({
               </div>
             )}
 
-            {/* Giant Borderless Notion Title */}
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Tiêu đề tài liệu..."
-              className="w-full text-3xl sm:text-4xl font-bold text-slate-950 placeholder:text-slate-300 tracking-tight focus:outline-none bg-transparent"
-            />
+            {/* Giant Borderless Notion Title (auto-grow CSS Grid) */}
+            <div className="grid w-full">
+              <div
+                aria-hidden="true"
+                className="col-start-1 row-start-1 invisible whitespace-pre-wrap break-words pointer-events-none select-none m-0 py-1 text-3xl sm:text-4xl font-bold tracking-tight leading-[1.25]"
+              >
+                {title ? (title.endsWith("\n") ? `${title} ` : title) : " "}
+              </div>
+              <textarea
+                rows={1}
+                value={title}
+                onChange={(e) => setTitle(e.target.value.replace(/\r?\n/g, " "))}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault()
+                    summaryRef.current?.focus()
+                  }
+                }}
+                placeholder="Tiêu đề tài liệu..."
+                className="col-start-1 row-start-1 m-0 w-full resize-none overflow-hidden bg-transparent py-1 text-3xl sm:text-4xl font-bold text-slate-950 placeholder:text-slate-300 tracking-tight leading-[1.25] focus:outline-none"
+              />
+            </div>
 
-            {/* Summary Lead */}
-            <textarea
-              value={summary}
-              onChange={(e) => setSummary(e.target.value)}
-              rows={2}
-              placeholder="Mô tả ngắn gọn nội dung tài liệu (hiển thị trên thẻ Card & đầu bài viết)..."
-              className="mt-3 w-full resize-none bg-transparent text-sm sm:text-base text-slate-500 placeholder:text-slate-300 leading-relaxed focus:outline-none"
-            />
+            {/* Summary Lead (auto-grow CSS Grid) */}
+            <div className="mt-2 grid w-full">
+              <div
+                aria-hidden="true"
+                className="col-start-1 row-start-1 invisible whitespace-pre-wrap break-words pointer-events-none select-none m-0 text-sm sm:text-base leading-relaxed"
+              >
+                {summary ? (summary.endsWith("\n") ? `${summary} ` : summary) : " "}
+              </div>
+              <textarea
+                ref={summaryRef}
+                rows={1}
+                value={summary}
+                onChange={(e) => setSummary(e.target.value)}
+                placeholder="Mô tả ngắn gọn nội dung tài liệu (hiển thị trên thẻ Card & đầu bài viết)..."
+                className="col-start-1 row-start-1 m-0 w-full resize-none overflow-hidden bg-transparent text-sm sm:text-base text-slate-500 placeholder:text-slate-300 leading-relaxed focus:outline-none"
+              />
+            </div>
 
             <div className="my-5 border-t border-slate-100" />
 
