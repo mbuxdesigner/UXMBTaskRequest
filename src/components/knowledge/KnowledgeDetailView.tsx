@@ -6,6 +6,7 @@ import {
   Edit3,
   Link2,
   MessageSquare,
+  Pin,
   Shield,
   Trash2,
   Users,
@@ -37,12 +38,14 @@ export interface KnowledgeDetailViewProps {
   canEdit: boolean
   canDelete: boolean
   canManageVis: boolean
+  canPin?: boolean
   formattedDate: string
   formatDate: (iso: string) => string
   onBack: () => void
   onOpenRelated: (id: string) => void
   onSelectTag: (tag: string) => void
   onCopyLink: () => void
+  onTogglePin?: () => void
   onEdit: () => void
   onRequestDelete: () => void
   onUpdateVisibility: (
@@ -71,12 +74,14 @@ export function KnowledgeDetailView({
   canEdit,
   canDelete,
   canManageVis,
+  canPin = false,
   formattedDate,
   formatDate,
   onBack,
   onOpenRelated,
   onSelectTag,
   onCopyLink,
+  onTogglePin,
   onEdit,
   onRequestDelete,
   onUpdateVisibility,
@@ -193,6 +198,12 @@ export function KnowledgeDetailView({
                 <span className={cn("size-1.5 rounded-full shrink-0", typeMeta.dotClass)} aria-hidden="true" />
                 <span>{typeMeta.label}</span>
               </span>
+              {item.pinned && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/95 px-2.5 py-0.5 font-semibold text-slate-950 shadow-xs">
+                  <Pin className="h-3 w-3" />
+                  <span>Đã ghim</span>
+                </span>
+              )}
               {item.status === "draft" && (
                 <span className="rounded-full bg-amber-400/95 px-2.5 py-0.5 font-semibold text-slate-950 shadow-xs">
                   Bản nháp
@@ -255,6 +266,23 @@ export function KnowledgeDetailView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {canPin && onTogglePin && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onTogglePin}
+                className={cn(
+                  "h-8 gap-1.5 rounded-lg text-xs cursor-pointer",
+                  item.pinned
+                    ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                    : "bg-white",
+                )}
+              >
+                <Pin className="h-3.5 w-3.5" />
+                <span>{item.pinned ? "Bỏ ghim" : "Ghim bài"}</span>
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"

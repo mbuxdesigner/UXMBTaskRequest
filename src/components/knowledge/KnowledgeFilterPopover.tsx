@@ -5,9 +5,10 @@ import { Filter, Check, X, Search, Layers, Shield, FolderOpen, Tag } from "lucid
 import { KNOWLEDGE_CATEGORIES, type KnowledgeItemMeta, type KnowledgeType } from "@/types/knowledge"
 import { springs, originPopoverVariants, useAnchorOrigin } from "@/lib/motion"
 
-export type KnowledgeScopeFilter = "mine" | "draft" | "internal" | "public" | "ai"
+export type KnowledgeScopeFilter = "pinned" | "mine" | "draft" | "internal" | "public" | "ai"
 
 export const KNOWLEDGE_SCOPE_LABELS: Record<KnowledgeScopeFilter, string> = {
+  pinned: "Đã ghim",
   mine: "Bài của tôi",
   draft: "Bản nháp",
   internal: "Nội bộ UX",
@@ -65,6 +66,12 @@ const ALL_SCOPE_OPTIONS: Array<{
   dotClass: string
   requiresCreate?: boolean
 }> = [
+  {
+    id: "pinned",
+    label: KNOWLEDGE_SCOPE_LABELS.pinned,
+    pillClass: "bg-amber-50 text-amber-700 border-amber-200/80",
+    dotClass: "bg-amber-500",
+  },
   {
     id: "mine",
     label: KNOWLEDGE_SCOPE_LABELS.mine,
@@ -207,6 +214,7 @@ export default function KnowledgeFilterPopover({
 
   const scopeCounts = useMemo(() => {
     const counts: Record<KnowledgeScopeFilter, number> = {
+      pinned: 0,
       mine: 0,
       draft: 0,
       internal: 0,
@@ -215,6 +223,7 @@ export default function KnowledgeFilterPopover({
     }
     const emailSet = new Set(userEmails.map((e) => e.trim().toLowerCase()).filter(Boolean))
     items.forEach((item) => {
+      if (item.pinned) counts.pinned += 1
       if (emailSet.has(String(item.authorEmail || "").trim().toLowerCase())) counts.mine += 1
       if (item.status === "draft") counts.draft += 1
       if (item.visibility === "internal") counts.internal += 1

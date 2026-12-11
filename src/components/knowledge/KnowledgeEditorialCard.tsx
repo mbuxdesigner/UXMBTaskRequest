@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react"
-import { Bot, MessageSquare, Shield, Users } from "lucide-react"
+import { Bot, MessageSquare, Pin, Shield, Users } from "lucide-react"
 import { UserAvatar } from "@/components/common/UserAvatar"
 import { cn } from "@/lib/utils"
 import type { KnowledgeItemMeta, KnowledgeType } from "@/types/knowledge"
@@ -141,6 +141,8 @@ export interface KnowledgeEditorialCardProps {
   coverSrc: string
   formattedDate: string
   onOpen: () => void
+  canPin?: boolean
+  onTogglePin?: () => void
 }
 
 export function KnowledgeEditorialCard({
@@ -148,6 +150,8 @@ export function KnowledgeEditorialCard({
   coverSrc,
   formattedDate,
   onOpen,
+  canPin = false,
+  onTogglePin,
 }: KnowledgeEditorialCardProps) {
   const fallbackRgb = DEFAULT_TINT_BY_TYPE[item.type]
   const [tintRgb, setTintRgb] = useState<RgbTuple>(
@@ -179,7 +183,10 @@ export function KnowledgeEditorialCard({
     <article
       onClick={onOpen}
       style={{ backgroundColor: `rgb(${r}, ${g}, ${b})` }}
-      className="group relative isolate flex h-full min-h-[15rem] sm:min-h-[17rem] lg:min-h-[18.75rem] flex-col overflow-hidden rounded-2xl border border-black/10 p-0 shadow-sm hover:shadow-md transition-shadow cursor-pointer"
+      className={cn(
+        "group relative isolate flex h-full min-h-[15rem] sm:min-h-[17rem] lg:min-h-[18.75rem] flex-col overflow-hidden rounded-2xl border border-black/10 p-0 shadow-sm hover:shadow-md transition-shadow cursor-pointer",
+        item.pinned && "ring-1 ring-amber-400/50",
+      )}
     >
       {/* Full-bleed background photo + smooth zoom on hover */}
       <img
@@ -220,6 +227,42 @@ export function KnowledgeEditorialCard({
           </span>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {item.pinned ? (
+              canPin && onTogglePin ? (
+                <button
+                  type="button"
+                  title="Bỏ ghim bài viết"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onTogglePin()
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full bg-amber-400/95 hover:bg-amber-300 px-2 py-0.5 text-[10px] font-semibold text-slate-950 shadow-xs cursor-pointer transition-colors"
+                >
+                  <Pin className="h-2.5 w-2.5" />
+                  <span>Đã ghim</span>
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/95 px-2 py-0.5 text-[10px] font-semibold text-slate-950 shadow-xs">
+                  <Pin className="h-2.5 w-2.5" />
+                  <span>Đã ghim</span>
+                </span>
+              )
+            ) : (
+              canPin &&
+              onTogglePin && (
+                <button
+                  type="button"
+                  title="Ghim bài viết lên đầu"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onTogglePin()
+                  }}
+                  className="opacity-0 group-hover:opacity-100 inline-flex items-center justify-center rounded-full border border-white/20 bg-black/45 p-1 text-white/90 hover:bg-amber-400 hover:text-slate-950 hover:border-amber-300 backdrop-blur-md transition-all cursor-pointer"
+                >
+                  <Pin className="h-3 w-3" />
+                </button>
+              )
+            )}
             {item.status === "draft" && (
               <span className="rounded-full bg-amber-400/95 px-2 py-0.5 text-[10px] font-semibold text-slate-950 shadow-xs">
                 Nháp

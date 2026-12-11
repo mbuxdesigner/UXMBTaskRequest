@@ -551,3 +551,20 @@ export async function toggleKnowledgeCommentsLock(
 
   return { success: true, item: updated }
 }
+
+export async function toggleKnowledgeItemPin(
+  itemMeta: KnowledgeItemMeta,
+  pinned: boolean,
+): Promise<{ success: boolean; item: KnowledgeItem; message?: string }> {
+  const existing =
+    getCachedKnowledgeItem(itemMeta.id) ||
+    ({ ...itemMeta, comments: [] } as KnowledgeItem)
+
+  const updated: KnowledgeItem = {
+    ...existing,
+    pinned,
+    pinnedAt: pinned ? new Date().toISOString() : undefined,
+  }
+
+  return saveKnowledgeItemToCloud(updated)
+}

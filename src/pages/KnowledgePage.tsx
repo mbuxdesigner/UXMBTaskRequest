@@ -5,6 +5,7 @@ import {
   ChevronDown,
   FileText,
   GitBranch,
+  Pin,
   Plus,
   RefreshCw,
   Search,
@@ -23,12 +24,14 @@ import {
   getDefaultKnowledgeCover,
   saveKnowledgeItemToCloud,
   toggleKnowledgeCommentsLock,
+  toggleKnowledgeItemPin,
 } from "@/services/knowledgeService"
 import {
   canCreateKnowledge,
   canDeleteKnowledgeItem,
   canEditKnowledgeItem,
   canManageKnowledgeVisibility,
+  canPinKnowledgeItem,
   canViewKnowledgeItem,
 } from "@/lib/knowledgePermissions"
 import {
@@ -203,6 +206,7 @@ export default function KnowledgePage() {
 
       if (selectedScopes.length > 0) {
         const matchesScope = selectedScopes.some((scope) => {
+          if (scope === "pinned") return Boolean(item.pinned)
           if (scope === "mine") {
             return userEmails.includes(String(item.authorEmail || "").trim().toLowerCase())
           }
@@ -222,6 +226,19 @@ export default function KnowledgePage() {
       return hay.includes(q)
     })
   }, [selectedCategories, selectedScopes, selectedTags, selectedTypes, searchQuery, userEmails, visibleItems])
+
+  const { pinnedItems, regularItems } = useMemo(() => {
+    const pinned: KnowledgeItemMeta[] = []
+    const regular: KnowledgeItemMeta[] = []
+    filteredItems.forEach((it) => {
+      if (it.pinned) pinned.push(it)
+      else regular.push(it)
+    })
+    pinned.sort((a, b) =>
+      String(b.pinnedAt || b.updatedAt || "").localeCompare(String(a.pinnedAt || a.updatedAt || "")),
+    )
+    return { pinnedItems: pinned, regularItems: regular }
+  }, [filteredItems])
 
   const activeFilterCount =
     selectedTypes.length +
@@ -312,6 +329,20 @@ export default function KnowledgePage() {
     toast.success("Đã sao chép đường dẫn bài viết")
   }
 
+  const handleTogglePin = async (target: KnowledgeItemMeta) => {
+    const nextPinned = !target.pinned
+    const res = await toggleKnowledgeItemPin(target, nextPinned)
+    if (!res.success) {
+      toast.error("Không thể cập nhật ghim bài viết", res.message)
+      return
+    }
+    setItems(getCachedKnowledgeIndex(session))
+    if (activeItem?.id === target.id) {
+      setActiveItem(res.item)
+    }
+    toast.success(nextPinned ? "Đã ghim bài viết lên đầu trang" : "Đã bỏ ghim bài viết")
+  }
+
   // ─── DETAIL / EDITOR VIEW ───────────────────────────────────────────────────
   if (activeItem) {
     const canEdit = canEditKnowledgeItem(session, activeItem)
@@ -366,6 +397,7 @@ export default function KnowledgePage() {
           canEdit={canEdit}
           canDelete={canDelete}
           canManageVis={canManageVis}
+          canPin={canPinKnowledgeItem(session, activeItem)}
           formattedDate={formatRelativeDate(activeItem.updatedAt)}
           formatDate={formatRelativeDate}
           onBack={() => {
@@ -388,6 +420,7 @@ export default function KnowledgePage() {
             setSelectedTags([tag])
           }}
           onCopyLink={() => handleCopyLink(activeItem.id)}
+          onTogglePin={() => void handleTogglePin(activeItem)}
           onEdit={() => setIsEditing(true)}
           onRequestDelete={() => setDeleteTargetItem(activeItem)}
           onUpdateVisibility={async (v, roles) => {
@@ -702,16 +735,65 @@ export default function KnowledgePage() {
           />
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
-          {filteredItems.map((item) => (
-            <KnowledgeEditorialCard
-              key={item.id}
-              item={item}
-              coverSrc={getDefaultKnowledgeCover(item)}
-              formattedDate={formatRelativeDate(item.updatedAt)}
-              onOpen={() => openItemById(item.id)}
-            />
-          ))}
+        <div className="space-y-8">
+          {pinnedItems.length > 0 && (
+            <section aria-labelledby="knowledge-pinned-heading" className="space-y-3.5">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-amber-100 text-amber-700 border border-amber-200/80">
+                  <Pin className="h-3.5 w-3.5" />
+                </span>
+                <h2
+                  id="knowledge-pinned-heading"
+                  className="text-sm font-bold text-slate-900 tracking-tight"
+                >
+                  Bài viết đã ghim
+                </h2>
+                <span className="rounded-full bg-amber-100/80 px-2 py-0.5 text-[11px] font-semibold text-amber-800 tabular-nums">
+                  {pinnedItems.length}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
+                {pinnedItems.map((item) => (
+                  <KnowledgeEditorialCard
+                    key={item.id}
+                    item={item}
+                    coverSrc={getDefaultKnowledgeCover(item)}
+                    formattedDate={formatRelativeDate(item.updatedAt)}
+                    onOpen={() => openItemById(item.id)}
+                    canPin={canPinKnowledgeItem(session, item)}
+                    onTogglePin={() => void handleTogglePin(item)}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {regularItems.length > 0 && (
+            <section className="space-y-3.5">
+              {pinnedItems.length > 0 && (
+                <div className="flex items-center gap-3 pt-1">
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Tất cả nội dung ({regularItems.length})
+                  </h2>
+                  <div className="h-px flex-1 bg-slate-200/70" />
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
+                {regularItems.map((item) => (
+                  <KnowledgeEditorialCard
+                    key={item.id}
+                    item={item}
+                    coverSrc={getDefaultKnowledgeCover(item)}
+                    formattedDate={formatRelativeDate(item.updatedAt)}
+                    onOpen={() => openItemById(item.id)}
+                    canPin={canPinKnowledgeItem(session, item)}
+                    onTogglePin={() => void handleTogglePin(item)}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
         </div>
       )}
     </div>

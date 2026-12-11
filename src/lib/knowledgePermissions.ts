@@ -64,6 +64,13 @@ export function canEditKnowledgeItem(
   return isSameKnowledgeAuthor(user, item)
 }
 
+export function canPinKnowledgeItem(
+  user?: KnowledgeActor | null,
+  item?: Pick<KnowledgeItemMeta, "authorEmail" | "dashboardKey"> | null,
+): boolean {
+  return canEditKnowledgeItem(user, item)
+}
+
 export function canDeleteKnowledgeItem(
   user?: KnowledgeActor | null,
   item?: Pick<KnowledgeItemMeta, "authorEmail" | "dashboardKey"> | null,

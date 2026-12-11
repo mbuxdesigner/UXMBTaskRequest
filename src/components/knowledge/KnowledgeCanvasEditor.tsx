@@ -23,6 +23,7 @@ import {
   MousePointer2,
   PanelRight,
   Pencil,
+  Pin,
   Plus,
   Redo2,
   Save,
@@ -127,6 +128,7 @@ export function KnowledgeCanvasEditor({
   const [visibility, setVisibility] = useState<KnowledgeVisibility>(initialItem.visibility)
   const [allowedRoles, setAllowedRoles] = useState<UserRole[]>(initialItem.allowedRoles || [])
   const [commentsLocked, setCommentsLocked] = useState<boolean>(Boolean(initialItem.commentsLocked))
+  const [pinned, setPinned] = useState<boolean>(Boolean(initialItem.pinned))
 
   const initialCanvas: KnowledgeCanvasData = initialItem.canvasData?.nodes?.length
     ? initialItem.canvasData
@@ -757,6 +759,8 @@ export function KnowledgeCanvasEditor({
         visibility,
         allowedRoles: visibility === "custom" ? allowedRoles : undefined,
         commentsLocked,
+        pinned,
+        pinnedAt: pinned ? initialItem.pinnedAt || new Date().toISOString() : undefined,
         status: targetStatus,
         canvasData: { nodes, edges, strokes, notes },
       })
@@ -2322,6 +2326,22 @@ export function KnowledgeCanvasEditor({
                           className="w-full rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-white/25 focus:outline-none resize-none"
                         />
                       </div>
+
+                      <label className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-medium text-slate-200 cursor-pointer">
+                        <span className="inline-flex items-center gap-2">
+                          <Pin className="h-3.5 w-3.5 text-amber-400" />
+                          <span>Ghim lên đầu trang</span>
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={pinned}
+                          onChange={(e) => {
+                            setPinned(e.target.checked)
+                            setDirty(true)
+                          }}
+                          className="accent-amber-500 rounded"
+                        />
+                      </label>
 
                       <label className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-medium text-slate-200 cursor-pointer">
                         <span className="inline-flex items-center gap-2">

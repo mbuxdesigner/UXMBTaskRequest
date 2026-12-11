@@ -104,6 +104,8 @@ export interface KnowledgeItemMeta {
   allowedRoles?: UserRole[]
   commentsLocked: boolean
   aiEnabled: boolean
+  pinned?: boolean
+  pinnedAt?: string
   authorName: string
   authorEmail: string
   authorRole: UserRole

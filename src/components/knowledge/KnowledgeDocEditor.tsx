@@ -7,6 +7,7 @@ import {
   ImagePlus,
   Loader2,
   MessageSquare,
+  Pin,
   Save,
   Send,
   Shield,
@@ -52,6 +53,7 @@ export function KnowledgeDocEditor({
   const [allowedRoles, setAllowedRoles] = useState<UserRole[]>(initialItem.allowedRoles || [])
   const [aiEnabled, setAiEnabled] = useState<boolean>(initialItem.aiEnabled)
   const [commentsLocked, setCommentsLocked] = useState<boolean>(Boolean(initialItem.commentsLocked))
+  const [pinned, setPinned] = useState<boolean>(Boolean(initialItem.pinned))
   const [visibilityOpen, setVisibilityOpen] = useState(false)
   const [mode, setMode] = useState<"notion" | "markdown" | "preview">("notion")
   const [saving, setSaving] = useState(false)
@@ -111,6 +113,8 @@ export function KnowledgeDocEditor({
         visibility,
         allowedRoles: visibility === "custom" ? allowedRoles : undefined,
         commentsLocked,
+        pinned,
+        pinnedAt: pinned ? initialItem.pinnedAt || new Date().toISOString() : undefined,
         aiEnabled: targetStatus === "published" ? aiEnabled : false,
       })
     } finally {
@@ -321,6 +325,17 @@ export function KnowledgeDocEditor({
               />
               <MessageSquare className="h-3.5 w-3.5 text-slate-500" />
               <span>Cho phép bình luận</span>
+            </label>
+
+            <label className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={pinned}
+                onChange={(e) => setPinned(e.target.checked)}
+                className="accent-amber-500 rounded"
+              />
+              <Pin className="h-3.5 w-3.5 text-amber-500" />
+              <span>Ghim lên đầu</span>
             </label>
 
             <label className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer">
