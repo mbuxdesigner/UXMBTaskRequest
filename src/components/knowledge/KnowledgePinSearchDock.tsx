@@ -2,15 +2,21 @@ import React, { useEffect, useMemo, useRef, useState } from "react"
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion"
 import {
   BarChart3,
+  Boxes,
   Check,
-  FileText,
-  GitBranch,
-  Pin,
-  Plus,
+  ClipboardCheck,
+  Compass,
+  FolderOpen,
+  Layers,
+  Rocket,
   Search,
   X,
 } from "lucide-react"
-import type { KnowledgeItemMeta, KnowledgeType } from "@/types/knowledge"
+import {
+  KNOWLEDGE_CATEGORIES,
+  type KnowledgeItemMeta,
+  type KnowledgeType,
+} from "@/types/knowledge"
 import KnowledgeFilterPopover, {
   KNOWLEDGE_SCOPE_LABELS,
   type KnowledgeScopeFilter,
@@ -59,6 +65,63 @@ export interface KnowledgePinSearchDockProps {
   onClearAll: () => void
 }
 
+const CATEGORY_VISUAL_META: Record<
+  string,
+  {
+    bandClass: string
+    iconClass: string
+    chipClass: string
+    icon: React.ComponentType<{ className?: string }>
+  }
+> = {
+  "Quy trình & Chuẩn": {
+    bandClass: "bg-gradient-to-b from-[#60a5fa] to-[#2563eb]",
+    iconClass: "text-[#2563eb]",
+    chipClass: "bg-[#e7edff] text-[#2b4ec4]",
+    icon: ClipboardCheck,
+  },
+  "Design System": {
+    bandClass: "bg-gradient-to-b from-[#a78bfa] to-[#7c3aed]",
+    iconClass: "text-[#7c3aed]",
+    chipClass: "bg-[#f3e8ff] text-[#6d28d9]",
+    icon: Layers,
+  },
+  "Sản phẩm / Squad": {
+    bandClass: "bg-gradient-to-b from-[#38bdf8] to-[#0284c7]",
+    iconClass: "text-[#0284c7]",
+    chipClass: "bg-[#e0f2fe] text-[#0369a1]",
+    icon: Boxes,
+  },
+  "UX Research": {
+    bandClass: "bg-gradient-to-b from-[#fb7185] to-[#e11d48]",
+    iconClass: "text-[#e11d48]",
+    chipClass: "bg-[#ffe4e6] text-[#be123c]",
+    icon: Compass,
+  },
+  "Báo cáo": {
+    bandClass: "bg-gradient-to-b from-[#34d399] to-[#059669]",
+    iconClass: "text-[#059669]",
+    chipClass: "bg-[#dcfce7] text-[#15803d]",
+    icon: BarChart3,
+  },
+  Onboarding: {
+    bandClass: "bg-gradient-to-b from-[#ffd978] to-[#f59e0b]",
+    iconClass: "text-[#b45309]",
+    chipClass: "bg-[#fef3c7] text-[#b45309]",
+    icon: Rocket,
+  },
+  "Khác": {
+    bandClass: "bg-gradient-to-b from-[#cbd5e1] to-[#64748b]",
+    iconClass: "text-[#475569]",
+    chipClass: "bg-[#f1f5f9] text-[#475569]",
+    icon: FolderOpen,
+  },
+}
+
+const FAN_CENTER_PCT = [8, 22, 36, 50, 64, 78, 92]
+const FAN_TILTS = [-7.5, -5, -2.5, 0, 2.5, 5, 7.5]
+const FAN_RISES = [0, 5, 9, 11, 9, 5, 0]
+
 const TYPE_CHIP_META: Record<KnowledgeType, { label: string; chipClass: string }> = {
   doc: { label: "Tài liệu", chipClass: "bg-[#e7edff] text-[#3d5fc9]" },
   canvas: { label: "Canvas Flow", chipClass: "bg-[#f3e8ff] text-[#6d28d9]" },
@@ -96,6 +159,7 @@ export function KnowledgePinSearchDock({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setFanOpen(false)
+        inputRef.current?.blur()
       }
     }
     document.addEventListener("mousedown", handleClickOutside)
@@ -129,7 +193,7 @@ export function KnowledgePinSearchDock({
       list.push({
         key: `cat-${cat}`,
         label: cat,
-        chipClass: "bg-[#efeff3] text-[#4a4a55]",
+        chipClass: CATEGORY_VISUAL_META[cat]?.chipClass ?? "bg-[#efeff3] text-[#4a4a55]",
         onRemove: () => onCategoriesChange(selectedCategories.filter((c) => c !== cat)),
       })
     })
@@ -159,85 +223,41 @@ export function KnowledgePinSearchDock({
   const hasAnyActive = Boolean(searchQuery) || activeFilterCount > 0
 
   const quickCards = useMemo<QuickFilterCardDef[]>(
-    () => [
-      {
-        id: "doc",
-        label: "Tài liệu",
-        tilt: -5,
-        rise: 0,
-        centerPct: 15,
-        zIndex: 1,
-        bandClass: "bg-gradient-to-b from-[#60a5fa] to-[#2563eb]",
-        iconClass: "text-[#2563eb]",
-        icon: FileText,
-        isActive: selectedTypes.includes("doc"),
-        onToggle: () =>
-          onTypesChange(
-            selectedTypes.includes("doc")
-              ? selectedTypes.filter((t) => t !== "doc")
-              : [...selectedTypes, "doc"],
-          ),
-      },
-      {
-        id: "canvas",
-        label: "Canvas Flow",
-        tilt: -1.8,
-        rise: 5,
-        centerPct: 38.3,
-        zIndex: 2,
-        bandClass: "bg-gradient-to-b from-[#a78bfa] to-[#7c3aed]",
-        iconClass: "text-[#7c3aed]",
-        icon: GitBranch,
-        isActive: selectedTypes.includes("canvas"),
-        onToggle: () =>
-          onTypesChange(
-            selectedTypes.includes("canvas")
-              ? selectedTypes.filter((t) => t !== "canvas")
-              : [...selectedTypes, "canvas"],
-          ),
-      },
-      {
-        id: "dashboard",
-        label: "Dashboard",
-        tilt: 1.8,
-        rise: 5,
-        centerPct: 61.7,
-        zIndex: 3,
-        bandClass: "bg-gradient-to-b from-[#34d399] to-[#059669]",
-        iconClass: "text-[#059669]",
-        icon: BarChart3,
-        isActive: selectedTypes.includes("dashboard"),
-        onToggle: () =>
-          onTypesChange(
-            selectedTypes.includes("dashboard")
-              ? selectedTypes.filter((t) => t !== "dashboard")
-              : [...selectedTypes, "dashboard"],
-          ),
-      },
-      {
-        id: "pinned",
-        label: "Đã ghim",
-        tilt: 5,
-        rise: 0,
-        centerPct: 85,
-        zIndex: 4,
-        bandClass: "bg-gradient-to-b from-[#ffd978] to-[#f6c13c]",
-        iconClass: "text-[#b45309]",
-        icon: Pin,
-        isActive: selectedScopes.includes("pinned"),
-        onToggle: () =>
-          onScopesChange(
-            selectedScopes.includes("pinned")
-              ? selectedScopes.filter((s) => s !== "pinned")
-              : [...selectedScopes, "pinned"],
-          ),
-      },
-    ],
-    [selectedTypes, selectedScopes, onTypesChange, onScopesChange],
+    () =>
+      KNOWLEDGE_CATEGORIES.map((cat, i) => {
+        const visual = CATEGORY_VISUAL_META[cat] ?? CATEGORY_VISUAL_META["Khác"]
+        const isActive = selectedCategories.includes(cat)
+        return {
+          id: cat,
+          label: cat,
+          tilt: FAN_TILTS[i] ?? 0,
+          rise: FAN_RISES[i] ?? 0,
+          centerPct: FAN_CENTER_PCT[i] ?? 50,
+          zIndex: i + 1,
+          bandClass: visual.bandClass,
+          iconClass: visual.iconClass,
+          icon: visual.icon,
+          isActive,
+          onToggle: () =>
+            onCategoriesChange(
+              isActive
+                ? selectedCategories.filter((c) => c !== cat)
+                : [...selectedCategories, cat],
+            ),
+        }
+      }),
+    [selectedCategories, onCategoriesChange],
   )
 
   const placeholderText =
-    activeFilterCount > 0 ? "Tìm trong kết quả đã lọc..." : "Tìm tài liệu, tag, tác giả..."
+    selectedCategories.length === 1 &&
+    selectedTypes.length === 0 &&
+    selectedScopes.length === 0 &&
+    selectedTags.length === 0
+      ? `Tìm trong ${selectedCategories[0]}...`
+      : activeFilterCount > 0
+        ? "Tìm trong kết quả đã lọc..."
+        : "Tìm tài liệu, danh mục, tag, tác giả..."
 
   return (
     <div
@@ -252,7 +272,7 @@ export function KnowledgePinSearchDock({
             animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
             exit={{ opacity: 0, y: 6, filter: "blur(6px)" }}
             transition={PINUI_MORPH}
-            className="pointer-events-auto mb-2 flex flex-wrap items-center justify-center gap-1.5 max-w-[660px]"
+            className="pointer-events-auto mb-2 flex flex-wrap items-center justify-center gap-1.5 max-w-[740px]"
           >
             <AnimatePresence mode="popLayout">
               {overflowChips.map((chip) => (
@@ -271,7 +291,10 @@ export function KnowledgePinSearchDock({
                   <span className="truncate max-w-[140px]">{chip.label}</span>
                   <button
                     type="button"
-                    onClick={chip.onRemove}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      chip.onRemove()
+                    }}
                     aria-label={`Bỏ lọc ${chip.label}`}
                     className="inline-flex h-4 w-4 items-center justify-center rounded-md hover:bg-black/10 transition-colors cursor-pointer"
                   >
@@ -292,14 +315,50 @@ export function KnowledgePinSearchDock({
       </AnimatePresence>
 
       {/* PinUI Dock Row: Search Composer + Filter Pill separated by exact 12px gap */}
-      <div className="pointer-events-auto relative flex w-full max-w-[660px] items-center gap-[12px]">
-        {/* LEFT: PinUI Search Composer Bar + Fanned Quick-Filter Cards */}
+      <div className="pointer-events-auto relative flex w-full max-w-[740px] items-center gap-[12px]">
+        {/* LEFT: PinUI Search Composer Bar + Fanned Category Cards */}
         <div className="relative flex-1 min-w-0">
-          {/* Fanned Quick-Filter Cards behind the Search Bar */}
+          {/* Mobile Horizontal Category Strip (slides up above bar when input focused) */}
+          <AnimatePresence>
+            {fanOpen && (
+              <motion.div
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 10 }}
+                transition={PINUI_MORPH}
+                className="sm:hidden absolute inset-x-0 bottom-[56px] z-10 flex items-center gap-2 overflow-x-auto pb-1.5"
+              >
+                {quickCards.map((card) => {
+                  const Icon = card.icon
+                  return (
+                    <button
+                      key={card.id}
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        card.onToggle()
+                        setFanOpen(false)
+                      }}
+                      className={cn(
+                        "inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-white px-2.5 py-2 text-[11.5px] font-semibold text-[#141414] shadow-[0_2px_8px_rgba(0,0,0,0.08),inset_0_0_0_1px_rgba(0,0,0,0.07)] cursor-pointer",
+                        card.isActive && "ring-2 ring-[#141414]",
+                      )}
+                    >
+                      <Icon className={cn("h-3.5 w-3.5", card.iconClass)} />
+                      <span>{card.label}</span>
+                      {card.isActive && <Check className="h-3 w-3 text-[#141414]" />}
+                    </button>
+                  )
+                })}
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Desktop Fanned Category Cards behind the Search Bar */}
           <div
             aria-hidden={!fanOpen}
-            style={{ clipPath: "inset(-60px -32px 0px -32px)" }}
-            className="pointer-events-none absolute inset-x-0 bottom-[25px] z-10 h-[112px]"
+            style={{ clipPath: "inset(-64px -40px 0px -40px)" }}
+            className="hidden sm:block pointer-events-none absolute inset-x-0 bottom-[26px] z-10 h-[120px]"
           >
             <AnimatePresence>
               {fanOpen &&
@@ -307,21 +366,23 @@ export function KnowledgePinSearchDock({
                   const Icon = card.icon
                   const isHovered = hoveredIdx === i
                   const neighborHovered = hoveredIdx !== null && hoveredIdx !== i
+                  const dist = neighborHovered ? Math.abs(i - hoveredIdx!) : 0
                   const lean = neighborHovered ? Math.sign(i - hoveredIdx!) : 0
-                  const near = neighborHovered && Math.abs(i - hoveredIdx!) === 1
 
-                  const targetX = neighborHovered ? lean * (near ? 10 : 4) : 0
+                  const targetX = neighborHovered
+                    ? lean * (dist === 1 ? 18 : dist === 2 ? 10 : 4)
+                    : 0
                   const targetY = isHovered
-                    ? -card.rise - 16
+                    ? -card.rise - 18
                     : neighborHovered
-                      ? -card.rise + (near ? -3 : 0)
+                      ? -card.rise + (dist === 1 ? -4 : 0)
                       : -card.rise
                   const targetRotate = isHovered
-                    ? card.tilt * 0.3
+                    ? card.tilt * 0.25
                     : neighborHovered
-                      ? card.tilt + lean * (near ? 1.5 : 0.5)
+                      ? card.tilt + lean * (dist === 1 ? 1.5 : 0.5)
                       : card.tilt
-                  const targetScale = isHovered ? 1.05 : 1
+                  const targetScale = isHovered ? 1.07 : 1
 
                   return (
                     <motion.button
@@ -329,10 +390,10 @@ export function KnowledgePinSearchDock({
                       type="button"
                       onMouseEnter={() => setHoveredIdx(i)}
                       onMouseLeave={() => setHoveredIdx(null)}
+                      onMouseDown={(e) => e.preventDefault()}
                       onClick={() => {
                         card.onToggle()
                         setFanOpen(false)
-                        inputRef.current?.focus()
                       }}
                       initial={{ y: "115%", rotate: 0, scale: 0.92, opacity: 0.8 }}
                       animate={{
@@ -341,7 +402,7 @@ export function KnowledgePinSearchDock({
                         rotate: targetRotate,
                         scale: targetScale,
                         opacity: 1,
-                        zIndex: isHovered ? 10 : card.zIndex,
+                        zIndex: isHovered ? 20 : card.zIndex,
                       }}
                       exit={{
                         y: "115%",
@@ -350,26 +411,26 @@ export function KnowledgePinSearchDock({
                         opacity: 0,
                         transition: {
                           ...PINUI_MORPH,
-                          delay: (quickCards.length - 1 - i) * 0.03,
+                          delay: (quickCards.length - 1 - i) * 0.025,
                         },
                       }}
                       whileTap={{ scale: 0.97, y: -10 - card.rise }}
                       transition={{
                         ...PINUI_MORPH,
-                        delay: isHovered || neighborHovered ? 0 : 0.04 + i * 0.045,
+                        delay: isHovered || neighborHovered ? 0 : 0.03 + i * 0.035,
                       }}
                       style={{
-                        left: `calc(${card.centerPct}% - 56px)`,
+                        left: `calc(${card.centerPct}% - 48px)`,
                       }}
                       className={cn(
-                        "pointer-events-auto absolute bottom-0 flex h-[96px] w-[112px] flex-col items-center justify-between overflow-hidden rounded-[13px] bg-gradient-to-b from-white via-white to-[#f4f4f5] pb-3.5 pt-0 text-center cursor-pointer select-none",
+                        "pointer-events-auto absolute bottom-0 flex h-[96px] w-[96px] flex-col items-center justify-between overflow-hidden rounded-[13px] bg-gradient-to-b from-white via-white to-[#f4f4f5] pb-3 pt-0 text-center cursor-pointer select-none",
                         isHovered
                           ? "shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_16px_-10px_rgba(0,0,0,0.16),inset_0_0_0_1px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.95)]"
                           : "shadow-[0_1px_2px_rgba(0,0,0,0.04),inset_0_0_0_1px_rgba(0,0,0,0.06),inset_0_1px_0_rgba(255,255,255,0.9)]",
                       )}
                     >
                       <div className={cn("h-3 w-full shrink-0", card.bandClass)} />
-                      <div className="flex flex-1 flex-col items-center justify-center gap-1 px-2">
+                      <div className="flex flex-1 flex-col items-center justify-center gap-1 px-1.5">
                         <div className="relative flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100/80">
                           <Icon className={cn("h-4 w-4", card.iconClass)} />
                           {card.isActive && (
@@ -378,7 +439,7 @@ export function KnowledgePinSearchDock({
                             </span>
                           )}
                         </div>
-                        <span className="text-[11px] font-medium tracking-[-0.01em] text-[#141414] truncate max-w-full">
+                        <span className="text-[10.5px] font-semibold leading-[1.2] tracking-[-0.01em] text-[#141414] line-clamp-2 max-w-full">
                           {card.label}
                         </span>
                       </div>
@@ -390,7 +451,13 @@ export function KnowledgePinSearchDock({
 
           {/* Main PinUI Search Bar */}
           <LayoutGroup id="kb-pinui-composer">
-            <div className="relative z-20 flex h-[50px] w-full items-center gap-1.5 rounded-[16px] bg-white pl-3.5 pr-[9px] shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_-8px_rgba(0,0,0,0.14),inset_0_0_0_1px_rgba(0,0,0,0.07)] focus-within:shadow-[0_2px_4px_rgba(0,0,0,0.05),0_12px_30px_-8px_rgba(0,0,0,0.18),inset_0_0_0_1px_rgba(20,20,20,0.16)] transition-shadow duration-200">
+            <div
+              onClick={() => {
+                inputRef.current?.focus()
+                setFanOpen(true)
+              }}
+              className="relative z-20 flex h-[50px] w-full items-center gap-1.5 rounded-[16px] bg-white pl-3.5 pr-[9px] shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_-8px_rgba(0,0,0,0.14),inset_0_0_0_1px_rgba(0,0,0,0.07)] focus-within:shadow-[0_2px_4px_rgba(0,0,0,0.05),0_12px_30px_-8px_rgba(0,0,0,0.18),inset_0_0_0_1px_rgba(20,20,20,0.16)] transition-shadow duration-200 cursor-text"
+            >
               <Search className="h-4 w-4 shrink-0 text-[#86868c]" />
 
               {/* Inline PinUI Tinted Filter Chips (up to 2) */}
@@ -411,7 +478,10 @@ export function KnowledgePinSearchDock({
                     <span className="truncate max-w-[96px]">{chip.label}</span>
                     <button
                       type="button"
-                      onClick={chip.onRemove}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        chip.onRemove()
+                      }}
                       aria-label={`Bỏ lọc ${chip.label}`}
                       className="inline-flex h-4 w-4 items-center justify-center rounded-md hover:bg-black/10 transition-colors cursor-pointer"
                     >
@@ -442,6 +512,16 @@ export function KnowledgePinSearchDock({
                   type="text"
                   value={searchQuery}
                   onChange={(e) => onSearchChange(e.target.value)}
+                  onFocus={() => setFanOpen(true)}
+                  onClick={() => setFanOpen(true)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      setFanOpen(false)
+                    } else if (e.key === "Escape") {
+                      setFanOpen(false)
+                      inputRef.current?.blur()
+                    }
+                  }}
                   aria-label="Tìm kiếm tài liệu Knowledge Hub"
                   className="h-full w-full border-0 bg-transparent text-[14.5px] text-[#141414] tracking-[-0.005em] focus:outline-none"
                 />
@@ -463,36 +543,14 @@ export function KnowledgePinSearchDock({
                 )}
               </motion.div>
 
-              {/* Right Bar Controls: + Quick-Filter Fan & Circular Clear/Focus Button */}
-              <div className="flex items-center gap-1 shrink-0">
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.86 }}
-                  transition={PINUI_MORPH}
-                  onClick={() => setFanOpen((v) => !v)}
-                  aria-label="Mở lọc nhanh"
-                  title="Lọc nhanh theo loại"
-                  className={cn(
-                    "flex h-[34px] w-[34px] items-center justify-center rounded-[10px] transition-colors cursor-pointer",
-                    fanOpen
-                      ? "bg-[#efeff3] text-[#141414]"
-                      : "text-[#86868c] hover:bg-[#f4f4f5] hover:text-[#141414]",
-                  )}
-                >
-                  <motion.span
-                    animate={{ rotate: fanOpen ? 45 : 0 }}
-                    transition={PINUI_MORPH}
-                    className="inline-flex items-center justify-center"
-                  >
-                    <Plus className="h-[18px] w-[18px]" />
-                  </motion.span>
-                </motion.button>
-
+              {/* Right Bar Control: Circular Clear/Focus Button */}
+              <div className="flex items-center shrink-0">
                 <motion.button
                   type="button"
                   whileTap={{ scale: 0.9 }}
                   transition={PINUI_MORPH}
-                  onClick={() => {
+                  onClick={(e) => {
+                    e.stopPropagation()
                     if (searchQuery) {
                       onSearchChange("")
                       inputRef.current?.focus()
@@ -500,6 +558,7 @@ export function KnowledgePinSearchDock({
                       onClearAll()
                     } else {
                       inputRef.current?.focus()
+                      setFanOpen(true)
                     }
                   }}
                   aria-label={hasAnyActive ? "Xóa tìm kiếm và lọc" : "Tìm kiếm"}
@@ -549,7 +608,7 @@ export function KnowledgePinSearchDock({
         </div>
 
         {/* RIGHT: Filter Block separated by exact 12px (gap-[12px]) */}
-        <div className="shrink-0">
+        <div className="shrink-0" onMouseDown={() => setFanOpen(false)}>
           <KnowledgeFilterPopover
             items={items}
             userEmails={userEmails}
