@@ -1,0 +1,293 @@
+import React, { useEffect, useState } from "react"
+import { Bot, Lock, MessageSquare, Shield, Users } from "lucide-react"
+import { UserAvatar } from "@/components/common/UserAvatar"
+import { cn } from "@/lib/utils"
+import type { KnowledgeItemMeta, KnowledgeType } from "@/types/knowledge"
+
+type RgbTuple = [number, number, number]
+
+const DEFAULT_TINT_BY_TYPE: Record<KnowledgeType, RgbTuple> = {
+  doc: [24, 42, 74],
+  canvas: [46, 30, 74],
+  dashboard: [14, 52, 58],
+}
+
+const TYPE_LABEL_AND_DOT: Record<KnowledgeType, { label: string; dotClass: string }> = {
+  doc: { label: "Tài liệu", dotClass: "bg-blue-600" },
+  canvas: { label: "Canvas Flow", dotClass: "bg-violet-600" },
+  dashboard: { label: "Dashboard", dotClass: "bg-emerald-600" },
+}
+
+const coverTintCache = new Map<string, RgbTuple>()
+
+function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  const rn = r / 255
+  const gn = g / 255
+  const bn = b / 255
+  const max = Math.max(rn, gn, bn)
+  const min = Math.min(rn, gn, bn)
+  const l = (max + min) / 2
+  if (max === min) return [0, 0, l]
+  const d = max - min
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
+  let h = 0
+  if (max === rn) h = (gn - bn) / d + (gn < bn ? 6 : 0)
+  else if (max === gn) h = (bn - rn) / d + 2
+  else h = (rn - gn) / d + 4
+  h /= 6
+  return [h, s, l]
+}
+
+function hslToRgb(h: number, s: number, l: number): RgbTuple {
+  if (s === 0) {
+    const v = Math.round(l * 255)
+    return [v, v, v]
+  }
+  const hue2rgb = (p: number, q: number, t: number) => {
+    let tt = t
+    if (tt < 0) tt += 1
+    if (tt > 1) tt -= 1
+    if (tt < 1 / 6) return p + (q - p) * 6 * tt
+    if (tt < 1 / 2) return q
+    if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6
+    return p
+  }
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s
+  const p = 2 * l - q
+  return [
+    Math.round(hue2rgb(p, q, h + 1 / 3) * 255),
+    Math.round(hue2rgb(p, q, h) * 255),
+    Math.round(hue2rgb(p, q, h - 1 / 3) * 255),
+  ]
+}
+
+function tuneExtractedTint(r: number, g: number, b: number): RgbTuple {
+  const [h, s, l] = rgbToHsl(r, g, b)
+  const tunedL = Math.min(0.34, Math.max(0.16, l))
+  const tunedS = s > 0.06 ? Math.min(0.75, Math.max(s * 1.15, 0.24)) : s
+  return hslToRgb(h, tunedS, tunedL)
+}
+
+function extractCoverTintRgb(url: string, fallback: RgbTuple): Promise<RgbTuple> {
+  const cached = coverTintCache.get(url)
+  if (cached) return Promise.resolve(cached)
+  if (typeof window === "undefined" || typeof document === "undefined") {
+    return Promise.resolve(fallback)
+  }
+
+  return new Promise((resolve) => {
+    const img = new Image()
+    img.crossOrigin = "anonymous"
+    img.onload = () => {
+      try {
+        const size = 24
+        const canvas = document.createElement("canvas")
+        canvas.width = size
+        canvas.height = size
+        const ctx = canvas.getContext("2d", { willReadFrequently: true })
+        if (!ctx) {
+          resolve(fallback)
+          return
+        }
+        ctx.drawImage(img, 0, 0, size, size)
+        const data = ctx.getImageData(0, 0, size, size).data
+
+        let rSum = 0
+        let gSum = 0
+        let bSum = 0
+        let totalWeight = 0
+
+        for (let y = 10; y < size; y += 1) {
+          for (let x = 0; x < size; x += 1) {
+            const idx = (y * size + x) * 4
+            const alpha = data[idx + 3]
+            if (alpha < 128) continue
+            const pr = data[idx]
+            const pg = data[idx + 1]
+            const pb = data[idx + 2]
+            const [, sat, lum] = rgbToHsl(pr, pg, pb)
+            const lumWeight = lum > 0.08 && lum < 0.92 ? 1 : 0.2
+            const weight = (0.35 + sat * 2.2) * lumWeight
+            rSum += pr * weight
+            gSum += pg * weight
+            bSum += pb * weight
+            totalWeight += weight
+          }
+        }
+
+        if (totalWeight <= 0) {
+          resolve(fallback)
+          return
+        }
+
+        const tuned = tuneExtractedTint(
+          rSum / totalWeight,
+          gSum / totalWeight,
+          bSum / totalWeight,
+        )
+        coverTintCache.set(url, tuned)
+        resolve(tuned)
+      } catch {
+        resolve(fallback)
+      }
+    }
+    img.onerror = () => resolve(fallback)
+    img.src = url
+  })
+}
+
+export interface KnowledgeEditorialCardProps {
+  item: KnowledgeItemMeta
+  coverSrc: string
+  formattedDate: string
+  onOpen: () => void
+}
+
+export function KnowledgeEditorialCard({
+  item,
+  coverSrc,
+  formattedDate,
+  onOpen,
+}: KnowledgeEditorialCardProps) {
+  const fallbackRgb = DEFAULT_TINT_BY_TYPE[item.type]
+  const [tintRgb, setTintRgb] = useState<RgbTuple>(
+    () => coverTintCache.get(coverSrc) ?? fallbackRgb,
+  )
+
+  useEffect(() => {
+    let active = true
+    const cached = coverTintCache.get(coverSrc)
+    if (cached) {
+      setTintRgb(cached)
+      return () => {
+        active = false
+      }
+    }
+    setTintRgb(fallbackRgb)
+    extractCoverTintRgb(coverSrc, fallbackRgb).then((rgb) => {
+      if (active) setTintRgb(rgb)
+    })
+    return () => {
+      active = false
+    }
+  }, [coverSrc, fallbackRgb])
+
+  const [r, g, b] = tintRgb
+  const typeMeta = TYPE_LABEL_AND_DOT[item.type]
+
+  return (
+    <article
+      onClick={onOpen}
+      style={{ backgroundColor: `rgb(${r}, ${g}, ${b})` }}
+      className="group relative isolate flex h-full min-h-[15rem] sm:min-h-[17rem] lg:min-h-[18.75rem] flex-col overflow-hidden rounded-2xl border border-black/10 p-0 shadow-sm hover:shadow-md transition-shadow cursor-pointer"
+    >
+      {/* Full-bleed background photo + smooth zoom on hover */}
+      <img
+        src={coverSrc}
+        alt={item.title}
+        loading="lazy"
+        className="absolute inset-0 size-full object-cover transition-transform duration-700 ease-out motion-safe:group-hover:scale-105 motion-reduce:transition-none"
+      />
+
+      {/* Progressive blur under the lower gradient */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-[62%] backdrop-blur-xl"
+        style={{
+          WebkitMaskImage:
+            "linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.45) 38%, black 75%)",
+          maskImage:
+            "linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.45) 38%, black 75%)",
+        }}
+      />
+
+      {/* Photo-extracted color gradient scrim */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background: `linear-gradient(to bottom, rgba(${r},${g},${b},0.04) 0%, rgba(${r},${g},${b},0.18) 42%, rgba(${r},${g},${b},0.78) 72%, rgba(${r},${g},${b},0.96) 100%)`,
+        }}
+      />
+
+      {/* Card Content Overlay */}
+      <div className="relative z-20 flex h-full min-h-[15rem] sm:min-h-[17rem] lg:min-h-[18.75rem] flex-col justify-between p-4 sm:p-5">
+        {/* Top row: white pill badge + capability pills */}
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-white/95 hover:bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-900 shadow-sm shadow-black/10 transition-colors">
+            <span className={cn("size-1.5 rounded-full shrink-0", typeMeta.dotClass)} aria-hidden="true" />
+            <span>{typeMeta.label}</span>
+          </span>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {item.status === "draft" && (
+              <span className="rounded-full bg-amber-400/95 px-2 py-0.5 text-[10px] font-semibold text-slate-950 shadow-xs">
+                Nháp
+              </span>
+            )}
+            {item.aiEnabled && item.status === "published" && (
+              <span
+                title="Đã bật cho AI Chats tham khảo"
+                className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/45 px-2 py-0.5 text-[10px] font-medium text-white/95 backdrop-blur-md"
+              >
+                <Bot className="h-3 w-3 text-violet-300" />
+                <span>AI</span>
+              </span>
+            )}
+            {item.visibility !== "all" && (
+              <span
+                title={
+                  item.visibility === "internal"
+                    ? "Nội bộ UX (Admin, Design Owner, Designer)"
+                    : `Chỉ định: ${(item.allowedRoles || []).join(", ")}`
+                }
+                className="inline-flex items-center justify-center rounded-full border border-white/15 bg-black/45 p-1 text-white/90 backdrop-blur-md"
+              >
+                {item.visibility === "internal" ? (
+                  <Shield className="h-3 w-3" />
+                ) : (
+                  <Users className="h-3 w-3" />
+                )}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Bottom Editorial Text Block */}
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <span className="text-[10px] font-medium tracking-[0.12em] text-white/75 uppercase truncate">
+            {item.category}
+          </span>
+
+          <h3 className="text-base sm:text-[17px] leading-snug font-semibold text-white tracking-tight line-clamp-2">
+            {item.title}
+          </h3>
+
+          <div className="flex items-center justify-between gap-2 pt-1 text-[11px] text-white/80">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <UserAvatar name={item.authorName} avatarUrl={item.authorAvatar} size="xs" />
+              <span className="truncate font-medium text-white/90">{item.authorName}</span>
+              <span className="text-white/40">·</span>
+              <span className="shrink-0 tabular-nums">{formattedDate}</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {item.type === "canvas" && (
+                <span className="tabular-nums text-[10px] text-white/75">
+                  {item.previewNodes ?? 0} khối
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1">
+                {item.commentsLocked ? (
+                  <Lock className="h-3 w-3 text-amber-300" />
+                ) : (
+                  <MessageSquare className="h-3 w-3" />
+                )}
+                <span className="tabular-nums">{item.commentCount || 0}</span>
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </article>
+  )
+}

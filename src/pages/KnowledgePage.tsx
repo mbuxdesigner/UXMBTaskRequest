@@ -3,21 +3,17 @@ import { motion, AnimatePresence } from "framer-motion"
 import {
   ArrowLeft,
   BarChart3,
-  BookOpen,
   Bot,
   ChevronDown,
   Edit3,
   FileText,
   GitBranch,
   Link2,
-  Lock,
-  MessageSquare,
   Plus,
   RefreshCw,
   Search,
   Shield,
   Trash2,
-  Users,
   X,
 } from "lucide-react"
 import { getStoredSession, type UserSession } from "@/services/otpAuthService"
@@ -56,6 +52,7 @@ import KnowledgeFilterPopover, {
   KNOWLEDGE_SCOPE_LABELS,
   type KnowledgeScopeFilter,
 } from "@/components/knowledge/KnowledgeFilterPopover"
+import { KnowledgeEditorialCard } from "@/components/knowledge/KnowledgeEditorialCard"
 import PageHeader from "@/components/common/PageHeader"
 import { UserAvatar } from "@/components/common/UserAvatar"
 import { EmptyState } from "@/components/reui/empty-state"
@@ -196,18 +193,6 @@ export default function KnowledgePage() {
     () => items.filter((item) => canViewKnowledgeItem(session, item)),
     [items, session],
   )
-
-  const typeCounts = useMemo(() => {
-    let doc = 0
-    let canvas = 0
-    let dashboard = 0
-    visibleItems.forEach((it) => {
-      if (it.type === "doc") doc += 1
-      else if (it.type === "canvas") canvas += 1
-      else if (it.type === "dashboard") dashboard += 1
-    })
-    return { all: visibleItems.length, doc, canvas, dashboard }
-  }, [visibleItems])
 
   const userEmails = useMemo(
     () =>
@@ -653,19 +638,6 @@ export default function KnowledgePage() {
       <PageHeader
         breadcrumb={{ parent: "MBBank UX Platform", current: "Knowledge" }}
         title="Knowledge"
-        subtitle={
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span>
-              <strong className="font-bold text-slate-800 tabular-nums">{typeCounts.all}</strong> nội dung hiển thị
-            </span>
-            <span className="mx-0.5 text-slate-300">•</span>
-            <span>{typeCounts.doc} tài liệu</span>
-            <span className="mx-0.5 text-slate-300">•</span>
-            <span>{typeCounts.canvas} canvas flow</span>
-            <span className="mx-0.5 text-slate-300">•</span>
-            <span>{typeCounts.dashboard} dashboard</span>
-          </div>
-        }
         actions={
           <div className="flex items-center gap-2">
             <Button
@@ -726,280 +698,166 @@ export default function KnowledgePage() {
         }
       />
 
-      {/* Unified Frame Container */}
-      <div
-        data-slot="frame"
-        className="relative flex flex-col bg-white rounded-2xl border border-slate-200/90 shadow-xs"
-      >
-        {/* Toolbar (Search + Filter Popover only) */}
-        <div className="flex flex-col gap-2.5 bg-slate-50/50 px-3 sm:px-4 py-2.5 border-b border-slate-200/80 rounded-t-2xl sm:flex-row sm:items-center sm:justify-between relative z-20">
-          <div className="relative flex items-center rounded-lg border border-transparent bg-slate-100/70 hover:bg-slate-100 focus-within:bg-white focus-within:border-slate-300 focus-within:ring-2 focus-within:ring-slate-900/5 h-8 w-full min-w-0 sm:max-w-xs focus-within:sm:max-w-sm transition-all duration-200">
-            <div className="flex items-center justify-center pl-3 text-slate-400">
-              <Search className="size-3.5" />
-            </div>
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm tài liệu, tag, tác giả..."
-              className="h-8 w-full border-0 bg-transparent px-2.5 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
-            />
-            <AnimatePresence>
-              {searchQuery && (
-                <motion.button
-                  type="button"
-                  initial={{ opacity: 0, scale: 0.7 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.7 }}
-                  onClick={() => setSearchQuery("")}
-                  className="mr-2 text-slate-400 hover:text-slate-600 cursor-pointer p-0.5"
-                  title="Xóa tìm kiếm"
-                >
-                  <X className="size-3.5" />
-                </motion.button>
-              )}
-            </AnimatePresence>
+      {/* Toolbar (Search + Filter Popover directly on page) */}
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between relative z-20">
+        <div className="relative flex items-center rounded-lg border border-slate-200/90 bg-white shadow-2xs hover:border-slate-300 focus-within:border-slate-400 focus-within:ring-2 focus-within:ring-slate-900/5 h-8 w-full min-w-0 sm:max-w-xs focus-within:sm:max-w-sm transition-all duration-200">
+          <div className="flex items-center justify-center pl-3 text-slate-400">
+            <Search className="size-3.5" />
           </div>
-
-          <div className="flex flex-wrap items-center gap-2 lg:justify-end">
-            <KnowledgeFilterPopover
-              items={visibleItems}
-              userEmails={userEmails}
-              canCreate={canCreate}
-              selectedTypes={selectedTypes}
-              selectedScopes={selectedScopes}
-              selectedCategories={selectedCategories}
-              selectedTags={selectedTags}
-              onTypesChange={setSelectedTypes}
-              onScopesChange={setSelectedScopes}
-              onCategoriesChange={setSelectedCategories}
-              onTagsChange={setSelectedTags}
-              onClearAll={clearPopoverFilters}
-            />
-          </div>
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Tìm tài liệu, tag, tác giả..."
+            className="h-8 w-full border-0 bg-transparent px-2.5 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+          />
+          <AnimatePresence>
+            {searchQuery && (
+              <motion.button
+                type="button"
+                initial={{ opacity: 0, scale: 0.7 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.7 }}
+                onClick={() => setSearchQuery("")}
+                className="mr-2 text-slate-400 hover:text-slate-600 cursor-pointer p-0.5"
+                title="Xóa tìm kiếm"
+              >
+                <X className="size-3.5" />
+              </motion.button>
+            )}
+          </AnimatePresence>
         </div>
 
-        {/* Active Filter Chips (only when filtered) */}
-        {activeFilterCount > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 px-4 py-2 border-b border-slate-100 bg-slate-50/30 text-[11px]">
-            <span className="text-slate-400 font-medium mr-1">Đang lọc:</span>
-            {selectedTypes.map((type) => (
-              <span
-                key={`chip-type-${type}`}
-                className="inline-flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200/80 px-2 py-0.5 font-medium text-slate-700"
-              >
-                <span>{TYPE_BADGE_META[type].label}</span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedTypes((prev) => prev.filter((t) => t !== type))}
-                  className="text-slate-400 hover:text-slate-800 cursor-pointer"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </span>
-            ))}
-            {selectedScopes.map((scope) => (
-              <span
-                key={`chip-scope-${scope}`}
-                className="inline-flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200/80 px-2 py-0.5 font-medium text-slate-700"
-              >
-                <span>{KNOWLEDGE_SCOPE_LABELS[scope]}</span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedScopes((prev) => prev.filter((s) => s !== scope))}
-                  className="text-slate-400 hover:text-slate-800 cursor-pointer"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </span>
-            ))}
-            {selectedCategories.map((cat) => (
-              <span
-                key={`chip-cat-${cat}`}
-                className="inline-flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200/80 px-2 py-0.5 font-medium text-slate-700"
-              >
-                <span>{cat}</span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedCategories((prev) => prev.filter((c) => c !== cat))}
-                  className="text-slate-400 hover:text-slate-800 cursor-pointer"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </span>
-            ))}
-            {selectedTags.map((tag) => (
-              <span
-                key={`chip-tag-${tag}`}
-                className="inline-flex items-center gap-1 rounded-md bg-violet-50 border border-violet-200/80 px-2 py-0.5 font-medium text-violet-700"
-              >
-                <span>#{tag}</span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedTags((prev) => prev.filter((t) => t !== tag))}
-                  className="text-violet-400 hover:text-violet-800 cursor-pointer"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </span>
-            ))}
-            <button
-              type="button"
-              onClick={clearPopoverFilters}
-              className="text-blue-600 hover:text-blue-700 font-semibold ml-1 cursor-pointer"
-            >
-              Xóa bộ lọc
-            </button>
-          </div>
-        )}
-
-        {/* Content Body */}
-        {filteredItems.length === 0 ? (
-          <div className="p-6">
-            <EmptyState
-              title="Chưa có nội dung phù hợp"
-              description="Thử thay đổi từ khóa tìm kiếm, bộ lọc hoặc tạo mới tài liệu / Canvas Flow đầu tiên."
-              primaryAction={
-                canCreate
-                  ? {
-                      label: "Tạo tài liệu mới",
-                      onClick: () => handleStartCreate("doc"),
-                      icon: <Plus className="w-4 h-4" />,
-                    }
-                  : undefined
-              }
-              secondaryAction={
-                activeFilterCount > 0 || searchQuery
-                  ? {
-                      label: "Xóa bộ lọc",
-                      onClick: clearAllFilters,
-                    }
-                  : undefined
-              }
-            />
-          </div>
-        ) : (
-          <div className="p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {filteredItems.map((item) => {
-              const typeMeta = TYPE_BADGE_META[item.type]
-              const dotClass =
-                item.type === "doc"
-                  ? "bg-blue-600"
-                  : item.type === "canvas"
-                    ? "bg-violet-600"
-                    : "bg-emerald-600"
-              const coverSrc = getDefaultKnowledgeCover(item)
-
-              return (
-                <article
-                  key={item.id}
-                  onClick={() => openItemById(item.id)}
-                  className="group relative isolate flex h-full min-h-[20rem] sm:min-h-[22.5rem] lg:min-h-[25rem] flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-900 p-0 shadow-none cursor-pointer"
-                >
-                  {/* Full-bleed background photo + smooth zoom on hover */}
-                  <img
-                    src={coverSrc}
-                    alt={item.title}
-                    loading="lazy"
-                    className="absolute inset-0 size-full object-cover transition-transform duration-700 ease-out motion-safe:group-hover:scale-105 motion-reduce:transition-none"
-                  />
-
-                  {/* Bottom contrast scrim */}
-                  <div
-                    className="absolute inset-0 bg-gradient-to-b from-black/10 via-black/15 to-black/88"
-                    aria-hidden="true"
-                  />
-
-                  {/* Ambient radial highlight */}
-                  <div
-                    className="absolute inset-0 bg-[radial-gradient(circle_at_20%_12%,rgba(255,255,255,0.18),transparent_28%),radial-gradient(circle_at_90%_0%,rgba(37,99,235,0.2),transparent_24%)] opacity-80"
-                    aria-hidden="true"
-                  />
-
-                  {/* Card Content Overlay */}
-                  <div className="relative z-20 flex h-full min-h-[20rem] sm:min-h-[22.5rem] lg:min-h-[25rem] flex-col justify-between p-6">
-                    {/* Top row: ReUI white pill badge + minimal capability pills */}
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-white/95 hover:bg-white px-3 py-1 text-xs font-semibold text-slate-900 shadow-sm shadow-black/10 transition-colors">
-                        <span className={cn("size-2 rounded-full shrink-0", dotClass)} aria-hidden="true" />
-                        <span>{typeMeta.label}</span>
-                      </span>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {item.status === "draft" && (
-                          <span className="rounded-full bg-amber-400/95 px-2.5 py-0.5 text-[11px] font-semibold text-slate-950 shadow-xs">
-                            Nháp
-                          </span>
-                        )}
-                        {item.aiEnabled && item.status === "published" && (
-                          <span
-                            title="Đã bật cho AI Chats tham khảo"
-                            className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/45 px-2 py-0.5 text-[11px] font-medium text-white/95 backdrop-blur-md"
-                          >
-                            <Bot className="h-3 w-3 text-violet-300" />
-                            <span>AI</span>
-                          </span>
-                        )}
-                        {item.visibility !== "all" && (
-                          <span
-                            title={
-                              item.visibility === "internal"
-                                ? "Nội bộ UX (Admin, Design Owner, Designer)"
-                                : `Chỉ định: ${(item.allowedRoles || []).join(", ")}`
-                            }
-                            className="inline-flex items-center justify-center rounded-full border border-white/15 bg-black/45 p-1.5 text-white/90 backdrop-blur-md"
-                          >
-                            {item.visibility === "internal" ? (
-                              <Shield className="h-3 w-3" />
-                            ) : (
-                              <Users className="h-3 w-3" />
-                            )}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Bottom Editorial Text Block */}
-                    <div className="flex min-w-0 flex-col gap-2.5">
-                      <span className="text-[11px] font-medium tracking-[0.12em] text-white/75 uppercase truncate">
-                        {item.category}
-                      </span>
-
-                      <h3 className="text-xl sm:text-2xl leading-tight font-semibold text-white tracking-tight line-clamp-2">
-                        {item.title}
-                      </h3>
-
-                      <div className="flex items-center justify-between gap-2 pt-1 text-xs text-white/75">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <UserAvatar name={item.authorName} avatarUrl={item.authorAvatar} size="xs" />
-                          <span className="truncate font-medium text-white/90">{item.authorName}</span>
-                          <span className="text-white/40">·</span>
-                          <span className="shrink-0 tabular-nums">{formatRelativeDate(item.updatedAt)}</span>
-                        </div>
-                        <div className="flex items-center gap-2.5 shrink-0">
-                          {item.type === "canvas" && (
-                            <span className="tabular-nums text-[11px] text-white/70">
-                              {item.previewNodes ?? 0} khối
-                            </span>
-                          )}
-                          <span className="inline-flex items-center gap-1">
-                            {item.commentsLocked ? (
-                              <Lock className="h-3.5 w-3.5 text-amber-300" />
-                            ) : (
-                              <MessageSquare className="h-3.5 w-3.5" />
-                            )}
-                            <span className="tabular-nums">{item.commentCount || 0}</span>
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </article>
-              )
-            })}
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+          <KnowledgeFilterPopover
+            items={visibleItems}
+            userEmails={userEmails}
+            canCreate={canCreate}
+            selectedTypes={selectedTypes}
+            selectedScopes={selectedScopes}
+            selectedCategories={selectedCategories}
+            selectedTags={selectedTags}
+            onTypesChange={setSelectedTypes}
+            onScopesChange={setSelectedScopes}
+            onCategoriesChange={setSelectedCategories}
+            onTagsChange={setSelectedTags}
+            onClearAll={clearPopoverFilters}
+          />
+        </div>
       </div>
+
+      {/* Active Filter Chips (only when filtered) */}
+      {activeFilterCount > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span className="text-slate-400 font-medium mr-1">Đang lọc:</span>
+          {selectedTypes.map((type) => (
+            <span
+              key={`chip-type-${type}`}
+              className="inline-flex items-center gap-1 rounded-md bg-white border border-slate-200/80 px-2 py-0.5 font-medium text-slate-700 shadow-2xs"
+            >
+              <span>{TYPE_BADGE_META[type].label}</span>
+              <button
+                type="button"
+                onClick={() => setSelectedTypes((prev) => prev.filter((t) => t !== type))}
+                className="text-slate-400 hover:text-slate-800 cursor-pointer"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
+          {selectedScopes.map((scope) => (
+            <span
+              key={`chip-scope-${scope}`}
+              className="inline-flex items-center gap-1 rounded-md bg-white border border-slate-200/80 px-2 py-0.5 font-medium text-slate-700 shadow-2xs"
+            >
+              <span>{KNOWLEDGE_SCOPE_LABELS[scope]}</span>
+              <button
+                type="button"
+                onClick={() => setSelectedScopes((prev) => prev.filter((s) => s !== scope))}
+                className="text-slate-400 hover:text-slate-800 cursor-pointer"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
+          {selectedCategories.map((cat) => (
+            <span
+              key={`chip-cat-${cat}`}
+              className="inline-flex items-center gap-1 rounded-md bg-white border border-slate-200/80 px-2 py-0.5 font-medium text-slate-700 shadow-2xs"
+            >
+              <span>{cat}</span>
+              <button
+                type="button"
+                onClick={() => setSelectedCategories((prev) => prev.filter((c) => c !== cat))}
+                className="text-slate-400 hover:text-slate-800 cursor-pointer"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
+          {selectedTags.map((tag) => (
+            <span
+              key={`chip-tag-${tag}`}
+              className="inline-flex items-center gap-1 rounded-md bg-violet-50 border border-violet-200/80 px-2 py-0.5 font-medium text-violet-700 shadow-2xs"
+            >
+              <span>#{tag}</span>
+              <button
+                type="button"
+                onClick={() => setSelectedTags((prev) => prev.filter((t) => t !== tag))}
+                className="text-violet-400 hover:text-violet-800 cursor-pointer"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
+          <button
+            type="button"
+            onClick={clearPopoverFilters}
+            className="text-blue-600 hover:text-blue-700 font-semibold ml-1 cursor-pointer"
+          >
+            Xóa bộ lọc
+          </button>
+        </div>
+      )}
+
+      {/* Content Body */}
+      {filteredItems.length === 0 ? (
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-6">
+          <EmptyState
+            title="Chưa có nội dung phù hợp"
+            description="Thử thay đổi từ khóa tìm kiếm, bộ lọc hoặc tạo mới tài liệu / Canvas Flow đầu tiên."
+            primaryAction={
+              canCreate
+                ? {
+                    label: "Tạo tài liệu mới",
+                    onClick: () => handleStartCreate("doc"),
+                    icon: <Plus className="w-4 h-4" />,
+                  }
+                : undefined
+            }
+            secondaryAction={
+              activeFilterCount > 0 || searchQuery
+                ? {
+                    label: "Xóa bộ lọc",
+                    onClick: clearAllFilters,
+                  }
+                : undefined
+            }
+          />
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
+          {filteredItems.map((item) => (
+            <KnowledgeEditorialCard
+              key={item.id}
+              item={item}
+              coverSrc={getDefaultKnowledgeCover(item)}
+              formattedDate={formatRelativeDate(item.updatedAt)}
+              onOpen={() => openItemById(item.id)}
+            />
+          ))}
+        </div>
+      )}
     </div>
   )
 }
