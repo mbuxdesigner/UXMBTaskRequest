@@ -491,8 +491,9 @@ export default function KnowledgePage() {
   return (
     <div className="w-full space-y-6">
       <PageHeader
-        breadcrumb={{ parent: "MBBank UX Platform", current: "Knowledge" }}
-        title="Knowledge"
+        breadcrumb={{ parent: "MBBank UX Platform", current: "Knowledge Hub" }}
+        title="Knowledge Hub"
+        subtitle="Everything we know. Everything we learn."
         actions={
           <div className="flex items-center gap-2">
             <Button
