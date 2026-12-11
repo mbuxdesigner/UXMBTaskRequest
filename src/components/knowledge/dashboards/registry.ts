@@ -18,16 +18,16 @@ export const KNOWLEDGE_DASHBOARDS: KnowledgeDashboardEntry[] = [
   {
     id: "kb-dash-ux-performance",
     dashboardKey: "ux-performance",
-    title: "Báo cáo Hiệu suất & Tải trọng UX Team",
+    title: "Design Intelligence — Quản trị Vận hành Thiết kế",
     summary:
-      "Dashboard tổng hợp số lượng bài toán, tỷ lệ hoàn thành, phân bổ theo Squad và tải trọng từng Designer trực tiếp từ dữ liệu Workspace.",
+      "Hệ thống Design Operations Intelligence gồm 6 phân hệ: Overview, Demand, Delivery, Workflow & Bottlenecks, Risk Center và Resources từ dữ liệu Workspace & task_updates[].",
     category: "Báo cáo",
-    tags: ["Dashboard", "KPI", "Hiệu suất", "Workload"],
+    tags: ["Design Intelligence", "DesignOps", "KPI", "Bottleneck", "Risk Center"],
     defaultVisibility: "all",
     component: UxPerformanceDashboard,
     previewMetrics: [
-      { label: "Nguồn dữ liệu", value: "Live Tasks", tone: "blue" },
-      { label: "Phạm vi", value: "Squad & UX", tone: "emerald" },
+      { label: "Mô-đun", value: "6 phân hệ", tone: "blue" },
+      { label: "Dữ liệu", value: "Live + task_updates[]", tone: "emerald" },
     ],
   },
 ]
