@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { normalizeDriveImageUrl } from "@/lib/driveImageUrl"
+import { KnowledgeImage } from "./KnowledgeImage"
 import { motion, AnimatePresence } from "framer-motion"
 import {
   ArrowDown,
@@ -172,6 +172,7 @@ export function NotionBlockEditor({
   const [dropTargetBlockId, setDropTargetBlockId] = useState<string | null>(null)
   const [mermaidPreviewIds, setMermaidPreviewIds] = useState<Record<string, boolean>>({})
   const [uploadingBlockId, setUploadingBlockId] = useState<string | null>(null)
+  const [localPreviewByBlockId, setLocalPreviewByBlockId] = useState<Record<string, string>>({})
   const [isLayoutAnimating, setIsLayoutAnimating] = useState(false)
 
   const inputRefs = useRef<Record<string, HTMLTextAreaElement | null>>({})
@@ -679,6 +680,8 @@ export function NotionBlockEditor({
 
     e.preventDefault()
     const tempBlock = createBlock("image", { caption: file.name })
+    const previewUrl = URL.createObjectURL(file)
+    setLocalPreviewByBlockId((prev) => ({ ...prev, [tempBlock.id]: previewUrl }))
     setUploadingBlockId(tempBlock.id)
     commitBlocks((prev) => {
       const copy = [...prev]
@@ -1040,9 +1043,10 @@ export function NotionBlockEditor({
               {/* IMAGE */}
               {block.type === "image" && (
                 <div className="my-1 rounded-xl border border-slate-200/90 bg-slate-50/50 p-3 space-y-2.5">
-                  {block.imageUrl ? (
-                    <img
-                      src={normalizeDriveImageUrl(block.imageUrl)}
+                  {block.imageUrl || localPreviewByBlockId[block.id] ? (
+                    <KnowledgeImage
+                      src={block.imageUrl || localPreviewByBlockId[block.id]}
+                      fallbackSrc={localPreviewByBlockId[block.id]}
                       alt={block.caption || "Knowledge image"}
                       className="max-h-80 w-full rounded-lg object-contain bg-white border border-slate-100"
                     />
@@ -1071,6 +1075,8 @@ export function NotionBlockEditor({
                         onChange={async (e) => {
                           const file = e.target.files?.[0]
                           if (!file) return
+                          const previewUrl = URL.createObjectURL(file)
+                          setLocalPreviewByBlockId((prev) => ({ ...prev, [block.id]: previewUrl }))
                           setUploadingBlockId(block.id)
                           const url = await onUploadImage(file)
                           setUploadingBlockId(null)

@@ -110,10 +110,14 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       <motion.button
         ref={ref}
         disabled={disabled || loading}
+        aria-busy={loading || undefined}
         whileHover={whileHover !== undefined ? whileHover : defaultHover}
         whileTap={whileTap !== undefined ? whileTap : defaultTap}
         transition={transition !== undefined ? transition : springs.snappy}
-        className={cn(buttonVariants({ variant, size, className }))}
+        className={cn(
+          buttonVariants({ variant, size, className }),
+          loading && "disabled:opacity-85 cursor-wait",
+        )}
         {...props}
       >
         {loading && <Loader2 className="w-4 h-4 animate-spin shrink-0" />}

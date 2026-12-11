@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import { motion, AnimatePresence } from "framer-motion"
 import {
   ChevronDown,
   FileText,
   GitBranch,
+  GripVertical,
   Pin,
   Plus,
   RefreshCw,
@@ -19,6 +21,7 @@ import {
   getCachedKnowledgeIndex,
   getCachedKnowledgeItem,
   getDefaultKnowledgeCover,
+  reorderPinnedKnowledgeItems,
   saveKnowledgeItemToCloud,
   toggleKnowledgeCommentsLock,
   toggleKnowledgeItemPin,
@@ -29,8 +32,14 @@ import {
   canEditKnowledgeItem,
   canManageKnowledgeVisibility,
   canPinKnowledgeItem,
+  canReorderPinnedKnowledge,
   canViewKnowledgeItem,
 } from "@/lib/knowledgePermissions"
+import {
+  computeNextPinOrder,
+  reorderIdsByDrag,
+  sortPinnedKnowledgeItems,
+} from "@/lib/knowledgeOrder"
 import {
   KNOWLEDGE_CATEGORIES,
   type KnowledgeItem,
@@ -90,6 +99,15 @@ export default function KnowledgePage() {
   const [createMenuOpen, setCreateMenuOpen] = useState(false)
   const [deleteTargetItem, setDeleteTargetItem] = useState<KnowledgeItem | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
+  const [draggingPinId, setDraggingPinId] = useState<string | null>(null)
+  const [dragOverlay, setDragOverlay] = useState<{
+    item: KnowledgeItemMeta
+    orderIndex: number
+    width: number
+    height: number
+    x: number
+    y: number
+  } | null>(null)
 
   // Filters
   const [searchQuery, setSearchQuery] = useState("")
@@ -99,6 +117,42 @@ export default function KnowledgePage() {
   const [selectedTags, setSelectedTags] = useState<string[]>([])
 
   const createMenuRef = useRef<HTMLDivElement>(null)
+  const pinSeqRef = useRef<Record<string, number>>({})
+  const isEditingRef = useRef(isEditing)
+  const pinnedCardRefs = useRef<Map<string, HTMLElement>>(new Map())
+  const holdTimerRef = useRef<number | null>(null)
+  const dragOriginOrderRef = useRef<string[]>([])
+  const currentPinnedIdsRef = useRef<string[]>([])
+  const allItemsRef = useRef<KnowledgeItemMeta[]>(items)
+  const dragStartPosRef = useRef<{ x: number; y: number; pointerType: string } | null>(null)
+  const lastSwapAtRef = useRef<number>(0)
+  const suppressOpenUntilRef = useRef<number>(0)
+  const draggingPinIdRef = useRef<string | null>(null)
+  const dragListenersCleanupRef = useRef<(() => void) | null>(null)
+  const dragGrabOffsetRef = useRef<{ dx: number; dy: number; width: number; height: number }>({
+    dx: 0,
+    dy: 0,
+    width: 0,
+    height: 0,
+  })
+
+  useEffect(() => {
+    isEditingRef.current = isEditing
+  }, [isEditing])
+
+  useEffect(() => {
+    allItemsRef.current = items
+  }, [items])
+
+  useEffect(() => {
+    return () => {
+      if (holdTimerRef.current !== null) {
+        window.clearTimeout(holdTimerRef.current)
+        holdTimerRef.current = null
+      }
+      dragListenersCleanupRef.current?.()
+    }
+  }, [])
 
   useEffect(() => {
     const syncAuth = () => setSession(getStoredSession())
@@ -155,6 +209,7 @@ export default function KnowledgePage() {
   }, [openItemById])
 
   const canCreate = canCreateKnowledge(session?.role)
+  const canReorderPinned = canReorderPinnedKnowledge(session?.role)
 
   const visibleItems = useMemo(
     () => items.filter((item) => canViewKnowledgeItem(session, item)),
@@ -209,11 +264,12 @@ export default function KnowledgePage() {
       if (it.pinned) pinned.push(it)
       else regular.push(it)
     })
-    pinned.sort((a, b) =>
-      String(b.pinnedAt || b.updatedAt || "").localeCompare(String(a.pinnedAt || a.updatedAt || "")),
-    )
-    return { pinnedItems: pinned, regularItems: regular }
+    return { pinnedItems: sortPinnedKnowledgeItems(pinned), regularItems: regular }
   }, [filteredItems])
+
+  useEffect(() => {
+    currentPinnedIdsRef.current = pinnedItems.map((it) => it.id)
+  }, [pinnedItems])
 
   const activeFilterCount =
     selectedTypes.length +
@@ -264,38 +320,46 @@ export default function KnowledgePage() {
   }
 
   const handleSaveItem = async (updated: KnowledgeItem) => {
-    const res = await saveKnowledgeItemToCloud(updated)
-    if (!res.success) {
-      toast.error("Không thể lưu bài viết", res.message)
-      return
-    }
-    setActiveItem(res.item)
-    setIsEditing(false)
-    setHashItemId(res.item.id)
-    setItems(getCachedKnowledgeIndex(session))
-    toast.success(
-      res.item.status === "published" ? "Đã xuất bản bài viết" : "Đã lưu bản nháp",
-      res.item.title,
-    )
+    void saveKnowledgeItemToCloud(updated, {
+      onOptimistic: (stamped) => {
+        setActiveItem(stamped)
+        setIsEditing(false)
+        setHashItemId(stamped.id)
+        setItems(getCachedKnowledgeIndex(session))
+        toast.success(
+          stamped.status === "published" ? "Đã xuất bản bài viết" : "Đã lưu bản nháp",
+          stamped.title,
+        )
+      },
+    }).then((res) => {
+      const currentSession = getStoredSession()
+      setItems(getCachedKnowledgeIndex(currentSession))
+      if (!res.success) {
+        toast.error("Không thể đồng bộ bài viết lên Drive", res.message)
+        return
+      }
+      setActiveItem((prev) =>
+        prev && prev.id === res.item.id && !isEditingRef.current ? res.item : prev,
+      )
+    })
   }
 
   const handleDeleteItem = async (item: KnowledgeItem) => {
-    setIsDeleting(true)
-    try {
-      const res = await deleteKnowledgeItemToCloud(item)
+    void deleteKnowledgeItemToCloud(item, {
+      onOptimistic: () => {
+        setDeleteTargetItem(null)
+        setActiveItem(null)
+        setIsEditing(false)
+        setHashItemId(null)
+        setItems(getCachedKnowledgeIndex(session))
+        toast.success("Đã xóa bài viết", item.title)
+      },
+    }).then((res) => {
       if (!res.success) {
-        toast.error("Không thể xóa", res.message)
-        return
+        setItems(getCachedKnowledgeIndex(getStoredSession()))
+        toast.error("Không thể xóa bài viết trên Drive", res.message)
       }
-      setDeleteTargetItem(null)
-      setActiveItem(null)
-      setIsEditing(false)
-      setHashItemId(null)
-      setItems(getCachedKnowledgeIndex(session))
-      toast.success("Đã xóa bài viết", item.title)
-    } finally {
-      setIsDeleting(false)
-    }
+    })
   }
 
   const handleCopyLink = (id: string) => {
@@ -306,16 +370,249 @@ export default function KnowledgePage() {
 
   const handleTogglePin = async (target: KnowledgeItemMeta) => {
     const nextPinned = !target.pinned
-    const res = await toggleKnowledgeItemPin(target, nextPinned)
-    if (!res.success) {
-      toast.error("Không thể cập nhật ghim bài viết", res.message)
-      return
+    const nextPinnedOrder = nextPinned ? computeNextPinOrder(allItemsRef.current) : undefined
+    const mySeq = (pinSeqRef.current[target.id] || 0) + 1
+    pinSeqRef.current[target.id] = mySeq
+
+    void toggleKnowledgeItemPin(target, nextPinned, {
+      pinnedOrder: nextPinnedOrder,
+      onOptimistic: (nextMeta) => {
+        setItems((prev) => prev.map((m) => (m.id === target.id ? { ...m, ...nextMeta } : m)))
+        setActiveItem((prev) =>
+          prev && prev.id === target.id
+            ? {
+                ...prev,
+                pinned: nextMeta.pinned,
+                pinnedAt: nextMeta.pinnedAt,
+                pinnedOrder: nextMeta.pinnedOrder,
+              }
+            : prev,
+        )
+        toast.success(nextPinned ? "Đã ghim bài viết lên đầu trang" : "Đã bỏ ghim bài viết")
+      },
+    }).then((res) => {
+      if (pinSeqRef.current[target.id] !== mySeq || res.stale) return
+      const currentSession = getStoredSession()
+      setItems(getCachedKnowledgeIndex(currentSession))
+      if (!res.success) {
+        setActiveItem((prev) =>
+          prev && prev.id === target.id
+            ? {
+                ...prev,
+                pinned: res.item.pinned,
+                pinnedAt: res.item.pinnedAt,
+                pinnedOrder: res.item.pinnedOrder,
+              }
+            : prev,
+        )
+        toast.error("Không thể cập nhật ghim bài viết", res.message)
+        return
+      }
+      setActiveItem((prev) =>
+        prev && prev.id === target.id && !isEditingRef.current ? res.item : prev,
+      )
+    })
+  }
+
+  const handlePinnedCardPointerDown = (
+    e: React.PointerEvent<HTMLElement>,
+    itemId: string,
+  ) => {
+    if (!canReorderPinned || pinnedItems.length <= 1) return
+    if (e.pointerType === "mouse" && e.button !== 0) return
+
+    const targetEl = e.target as HTMLElement | null
+    if (targetEl?.closest("button, a, input, textarea, [data-no-drag]")) return
+
+    dragListenersCleanupRef.current?.()
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current)
+      holdTimerRef.current = null
     }
-    setItems(getCachedKnowledgeIndex(session))
-    if (activeItem?.id === target.id) {
-      setActiveItem(res.item)
+
+    const startX = e.clientX
+    const startY = e.clientY
+    const pointerType = e.pointerType || "mouse"
+    const cardEl = pinnedCardRefs.current.get(itemId)
+    const cardRect = cardEl?.getBoundingClientRect()
+    dragGrabOffsetRef.current = cardRect
+      ? {
+          dx: startX - cardRect.left,
+          dy: startY - cardRect.top,
+          width: cardRect.width,
+          height: cardRect.height,
+        }
+      : { dx: 130, dy: 140, width: 270, height: 300 }
+    dragStartPosRef.current = { x: startX, y: startY, pointerType }
+    dragOriginOrderRef.current = [...currentPinnedIdsRef.current]
+
+    const activateDrag = (clientX: number, clientY: number) => {
+      if (holdTimerRef.current !== null) {
+        window.clearTimeout(holdTimerRef.current)
+        holdTimerRef.current = null
+      }
+      if (draggingPinIdRef.current === itemId) return
+      const draggedItem = allItemsRef.current.find((m) => m.id === itemId)
+      if (!draggedItem) return
+      draggingPinIdRef.current = itemId
+      setDraggingPinId(itemId)
+      document.body.style.userSelect = "none"
+      document.body.style.cursor = "grabbing"
+      const { dx, dy, width, height } = dragGrabOffsetRef.current
+      const idx = Math.max(0, currentPinnedIdsRef.current.indexOf(itemId))
+      setDragOverlay({
+        item: draggedItem,
+        orderIndex: idx,
+        width,
+        height,
+        x: clientX - dx,
+        y: clientY - dy,
+      })
     }
-    toast.success(nextPinned ? "Đã ghim bài viết lên đầu trang" : "Đã bỏ ghim bài viết")
+
+    holdTimerRef.current = window.setTimeout(() => activateDrag(startX, startY), 150)
+
+    const handlePointerMove = (ev: PointerEvent) => {
+      const start = dragStartPosRef.current
+      if (!draggingPinIdRef.current && start) {
+        const dx = ev.clientX - start.x
+        const dy = ev.clientY - start.y
+        const dist = Math.hypot(dx, dy)
+        if (start.pointerType === "touch") {
+          if (dist > 12) {
+            cleanup()
+          }
+          return
+        }
+        if (dist > 6) {
+          activateDrag(ev.clientX, ev.clientY)
+        } else {
+          return
+        }
+      }
+
+      const activeDragId = draggingPinIdRef.current
+      if (!activeDragId) return
+      ev.preventDefault()
+
+      const { dx, dy } = dragGrabOffsetRef.current
+      const currentIdx = Math.max(0, currentPinnedIdsRef.current.indexOf(activeDragId))
+      setDragOverlay((prev) =>
+        prev
+          ? {
+              ...prev,
+              orderIndex: currentIdx,
+              x: ev.clientX - dx,
+              y: ev.clientY - dy,
+            }
+          : prev,
+      )
+
+      if (Date.now() - lastSwapAtRef.current < 90) return
+
+      for (const [candidateId, el] of pinnedCardRefs.current.entries()) {
+        if (candidateId === activeDragId) continue
+        const rect = el.getBoundingClientRect()
+        if (rect.width <= 0 || rect.height <= 0) continue
+        const insetX = rect.width * 0.08
+        const insetY = rect.height * 0.08
+        if (
+          ev.clientX >= rect.left + insetX &&
+          ev.clientX <= rect.right - insetX &&
+          ev.clientY >= rect.top + insetY &&
+          ev.clientY <= rect.bottom - insetY
+        ) {
+          const nextVisibleIds = reorderIdsByDrag(
+            currentPinnedIdsRef.current,
+            activeDragId,
+            candidateId,
+          )
+          if (nextVisibleIds !== currentPinnedIdsRef.current) {
+            lastSwapAtRef.current = Date.now()
+            currentPinnedIdsRef.current = nextVisibleIds
+            const nextIdx = Math.max(0, nextVisibleIds.indexOf(activeDragId))
+            setDragOverlay((prev) => (prev ? { ...prev, orderIndex: nextIdx } : prev))
+            const orderMap: Record<string, number> = {}
+            nextVisibleIds.forEach((id, idx) => {
+              orderMap[id] = idx
+            })
+            setItems((prev) =>
+              prev.map((m) =>
+                orderMap[m.id] !== undefined ? { ...m, pinnedOrder: orderMap[m.id] } : m,
+              ),
+            )
+          }
+          break
+        }
+      }
+    }
+
+    const cleanup = () => {
+      if (holdTimerRef.current !== null) {
+        window.clearTimeout(holdTimerRef.current)
+        holdTimerRef.current = null
+      }
+      document.body.style.userSelect = ""
+      document.body.style.cursor = ""
+      window.removeEventListener("pointermove", handlePointerMove)
+      window.removeEventListener("pointerup", handlePointerEnd)
+      window.removeEventListener("pointercancel", handlePointerEnd)
+      dragListenersCleanupRef.current = null
+    }
+
+    const handlePointerEnd = () => {
+      const wasDragging = Boolean(draggingPinIdRef.current)
+      cleanup()
+      draggingPinIdRef.current = null
+      setDraggingPinId(null)
+      setDragOverlay(null)
+      dragStartPosRef.current = null
+
+      if (!wasDragging) return
+      suppressOpenUntilRef.current = Date.now() + 250
+
+      const finalVisibleIds = currentPinnedIdsRef.current
+      const originVisibleIds = dragOriginOrderRef.current
+      const changed =
+        finalVisibleIds.length === originVisibleIds.length &&
+        finalVisibleIds.some((id, idx) => id !== originVisibleIds[idx])
+
+      if (!changed) return
+
+      const allSortedPinnedIds = sortPinnedKnowledgeItems(
+        allItemsRef.current.filter((m) => m.pinned),
+      ).map((m) => m.id)
+      const visibleSet = new Set(finalVisibleIds)
+      let visCursor = 0
+      const fullOrderedIds = allSortedPinnedIds.map((id) =>
+        visibleSet.has(id) ? finalVisibleIds[visCursor++] : id,
+      )
+      finalVisibleIds.slice(visCursor).forEach((id) => {
+        if (!fullOrderedIds.includes(id)) fullOrderedIds.push(id)
+      })
+
+      void reorderPinnedKnowledgeItems(fullOrderedIds, {
+        onOptimistic: (orderMap) => {
+          setItems((prev) =>
+            prev.map((m) =>
+              orderMap[m.id] !== undefined ? { ...m, pinnedOrder: orderMap[m.id] } : m,
+            ),
+          )
+          toast.success("Đã cập nhật thứ tự bài viết ghim")
+        },
+      }).then((res) => {
+        if (res.stale) return
+        if (!res.success) {
+          setItems(getCachedKnowledgeIndex(getStoredSession()))
+          toast.error("Không thể lưu thứ tự bài viết ghim", res.message)
+        }
+      })
+    }
+
+    window.addEventListener("pointermove", handlePointerMove)
+    window.addEventListener("pointerup", handlePointerEnd)
+    window.addEventListener("pointercancel", handlePointerEnd)
+    dragListenersCleanupRef.current = cleanup
   }
 
   const viewKey = !activeItem
@@ -413,41 +710,85 @@ export default function KnowledgePage() {
                     visibility: v,
                     allowedRoles: v === "custom" ? roles : undefined,
                   }
-                  const res = await saveKnowledgeItemToCloud(updated)
-                  if (res.success) {
-                    setActiveItem(res.item)
-                    setItems(getCachedKnowledgeIndex(session))
-                    toast.success("Đã cập nhật chế độ xem")
-                  }
+                  void saveKnowledgeItemToCloud(updated, {
+                    onOptimistic: (stamped) => {
+                      setActiveItem(stamped)
+                      setItems(getCachedKnowledgeIndex(session))
+                      toast.success("Đã cập nhật chế độ xem")
+                    },
+                  }).then((res) => {
+                    const currentSession = getStoredSession()
+                    setItems(getCachedKnowledgeIndex(currentSession))
+                    if (!res.success) {
+                      setActiveItem((prev) =>
+                        prev && prev.id === res.item.id ? res.item : prev,
+                      )
+                      toast.error("Không thể cập nhật chế độ xem", res.message)
+                    } else {
+                      setActiveItem((prev) =>
+                        prev && prev.id === res.item.id && !isEditingRef.current ? res.item : prev,
+                      )
+                    }
+                  })
                 }}
                 onAddComment={async (content) => {
                   if (!session) return
-                  const res = await addKnowledgeComment(activeItem.id, content, session)
-                  if (res.success && res.item) {
-                    setActiveItem(res.item)
-                    setItems(getCachedKnowledgeIndex(session))
-                  } else {
-                    toast.error("Không thể gửi bình luận", res.message)
-                  }
+                  void addKnowledgeComment(activeItem.id, content, session, {
+                    onOptimistic: (updated) => {
+                      setActiveItem(updated)
+                      setItems(getCachedKnowledgeIndex(session))
+                    },
+                  }).then((res) => {
+                    const currentSession = getStoredSession()
+                    setItems(getCachedKnowledgeIndex(currentSession))
+                    if (res.item) {
+                      setActiveItem((prev) =>
+                        prev && prev.id === res.item!.id && !isEditingRef.current ? res.item! : prev,
+                      )
+                    }
+                    if (!res.success) {
+                      toast.error("Không thể gửi bình luận", res.message)
+                    }
+                  })
                 }}
                 onDeleteComment={async (cmtId) => {
-                  const res = await deleteKnowledgeComment(activeItem.id, cmtId)
-                  if (res.success && res.item) {
-                    setActiveItem(res.item)
-                    setItems(getCachedKnowledgeIndex(session))
-                  } else {
-                    toast.error("Không thể xóa bình luận", res.message)
-                  }
+                  void deleteKnowledgeComment(activeItem.id, cmtId, {
+                    onOptimistic: (updated) => {
+                      setActiveItem(updated)
+                      setItems(getCachedKnowledgeIndex(session))
+                    },
+                  }).then((res) => {
+                    const currentSession = getStoredSession()
+                    setItems(getCachedKnowledgeIndex(currentSession))
+                    if (res.item) {
+                      setActiveItem((prev) =>
+                        prev && prev.id === res.item!.id && !isEditingRef.current ? res.item! : prev,
+                      )
+                    }
+                    if (!res.success) {
+                      toast.error("Không thể xóa bình luận", res.message)
+                    }
+                  })
                 }}
                 onToggleCommentsLock={async (locked) => {
-                  const res = await toggleKnowledgeCommentsLock(activeItem.id, locked)
-                  if (res.success && res.item) {
-                    setActiveItem(res.item)
-                    setItems(getCachedKnowledgeIndex(session))
-                    toast.success(locked ? "Đã khóa bình luận" : "Đã mở lại bình luận")
-                  } else {
-                    toast.error("Không thể cập nhật", res.message)
-                  }
+                  void toggleKnowledgeCommentsLock(activeItem.id, locked, {
+                    onOptimistic: (updated) => {
+                      setActiveItem(updated)
+                      setItems(getCachedKnowledgeIndex(session))
+                      toast.success(locked ? "Đã khóa bình luận" : "Đã mở lại bình luận")
+                    },
+                  }).then((res) => {
+                    const currentSession = getStoredSession()
+                    setItems(getCachedKnowledgeIndex(currentSession))
+                    if (res.item) {
+                      setActiveItem((prev) =>
+                        prev && prev.id === res.item!.id && !isEditingRef.current ? res.item! : prev,
+                      )
+                    }
+                    if (!res.success) {
+                      toast.error("Không thể cập nhật", res.message)
+                    }
+                  })
                 }}
               />
             </div>
@@ -575,19 +916,38 @@ export default function KnowledgePage() {
                         aria-labelledby="knowledge-pinned-heading"
                         className="space-y-3.5"
                       >
-                        <div className="flex items-center gap-2">
-                          <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-amber-100 text-amber-700 border border-amber-200/80">
-                            <Pin className="h-3.5 w-3.5" />
-                          </span>
-                          <h2
-                            id="knowledge-pinned-heading"
-                            className="text-sm font-bold text-slate-900 tracking-tight"
-                          >
-                            Bài viết đã ghim
-                          </h2>
-                          <span className="rounded-full bg-amber-100/80 px-2 py-0.5 text-[11px] font-semibold text-amber-800 tabular-nums">
-                            {pinnedItems.length}
-                          </span>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-amber-100 text-amber-700 border border-amber-200/80">
+                              <Pin className="h-3.5 w-3.5" />
+                            </span>
+                            <h2
+                              id="knowledge-pinned-heading"
+                              className="text-sm font-bold text-slate-900 tracking-tight"
+                            >
+                              Bài viết đã ghim
+                            </h2>
+                            <span className="rounded-full bg-amber-100/80 px-2 py-0.5 text-[11px] font-semibold text-amber-800 tabular-nums">
+                              {pinnedItems.length}
+                            </span>
+                          </div>
+                          {canReorderPinned && pinnedItems.length > 1 && (
+                            <span
+                              className={cn(
+                                "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors",
+                                draggingPinId
+                                  ? "bg-amber-100 text-amber-800 border border-amber-200"
+                                  : "bg-slate-100/90 text-slate-500 border border-slate-200/70",
+                              )}
+                            >
+                              <GripVertical className="h-3 w-3" />
+                              <span>
+                                {draggingPinId
+                                  ? "Đang xếp thứ tự — thả tay để lưu"
+                                  : "Giữ vào bài để xếp thứ tự"}
+                              </span>
+                            </span>
+                          )}
                         </div>
 
                         <motion.div
@@ -597,15 +957,26 @@ export default function KnowledgePage() {
                           animate="visible"
                           className="grid grid-cols-1 sm:grid-cols-[repeat(auto-fill,minmax(250px,296px))] gap-4 sm:gap-5"
                         >
-                          {pinnedItems.map((item) => (
+                          {pinnedItems.map((item, idx) => (
                             <KnowledgeEditorialCard
                               key={item.id}
                               item={item}
                               coverSrc={getDefaultKnowledgeCover(item)}
                               formattedDate={formatRelativeDate(item.updatedAt)}
-                              onOpen={() => openItemById(item.id)}
+                              onOpen={() => {
+                                if (Date.now() < suppressOpenUntilRef.current) return
+                                void openItemById(item.id)
+                              }}
                               canPin={canPinKnowledgeItem(session, item)}
                               onTogglePin={() => void handleTogglePin(item)}
+                              reorderable={canReorderPinned && pinnedItems.length > 1}
+                              isDragging={draggingPinId === item.id}
+                              orderIndex={idx}
+                              onPointerDownCard={(e) => handlePinnedCardPointerDown(e, item.id)}
+                              cardRef={(el) => {
+                                if (el) pinnedCardRefs.current.set(item.id, el)
+                                else pinnedCardRefs.current.delete(item.id)
+                              }}
                             />
                           ))}
                         </motion.div>
@@ -720,6 +1091,33 @@ export default function KnowledgePage() {
           </div>
         </div>
       </Dialog>
+
+      {dragOverlay &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            style={{
+              position: "fixed",
+              left: 0,
+              top: 0,
+              width: dragOverlay.width,
+              height: dragOverlay.height,
+              transform: `translate3d(${dragOverlay.x}px, ${dragOverlay.y}px, 0)`,
+              zIndex: 9999,
+              pointerEvents: "none",
+            }}
+          >
+            <KnowledgeEditorialCard
+              item={dragOverlay.item}
+              coverSrc={getDefaultKnowledgeCover(dragOverlay.item)}
+              formattedDate={formatRelativeDate(dragOverlay.item.updatedAt)}
+              onOpen={() => {}}
+              isOverlay
+              orderIndex={dragOverlay.orderIndex}
+            />
+          </div>,
+          document.body,
+        )}
     </>
   )
 }

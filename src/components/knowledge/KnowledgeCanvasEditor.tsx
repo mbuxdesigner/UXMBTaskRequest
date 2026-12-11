@@ -15,6 +15,7 @@ import {
   Grid,
   Hand,
   HelpCircle,
+  Loader2,
   Lock,
   Magnet,
   Maximize2,
@@ -177,7 +178,9 @@ export function KnowledgeCanvasEditor({
   const [exportBg, setExportBg] = useState<"dark" | "light" | "transparent">("light")
   const [exporting, setExporting] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
-  const [saving, setSaving] = useState(false)
+  const [savingTarget, setSavingTarget] = useState<KnowledgeStatus | null>(null)
+  const isSaving = savingTarget !== null
+  const isPublished = initialItem.status === "published"
   const [dirty, setDirty] = useState(false)
 
   const stageRef = useRef<HTMLDivElement>(null)
@@ -952,12 +955,12 @@ export function KnowledgeCanvasEditor({
   }
 
   const handleSave = async (targetStatus: KnowledgeStatus) => {
-    if (!onSave) return
+    if (!onSave || isSaving) return
     if (!title.trim()) {
       toast.error("Vui lòng nhập tiêu đề cho Canvas Flow")
       return
     }
-    setSaving(true)
+    setSavingTarget(targetStatus)
     try {
       await onSave({
         ...initialItem,
@@ -975,7 +978,7 @@ export function KnowledgeCanvasEditor({
       })
       setDirty(false)
     } finally {
-      setSaving(false)
+      setSavingTarget(null)
     }
   }
 
@@ -1066,21 +1069,47 @@ export function KnowledgeCanvasEditor({
             <>
               <button
                 type="button"
-                disabled={saving}
+                disabled={isSaving}
+                aria-busy={savingTarget === "draft"}
                 onClick={() => handleSave("draft")}
-                className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                className={cn(
+                  "inline-flex h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer",
+                  savingTarget === "draft" && "disabled:opacity-85 border-slate-300 bg-slate-50 text-slate-900",
+                )}
               >
-                <Save className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Lưu nháp</span>
+                {savingTarget === "draft" ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span className="hidden sm:inline">Đang lưu nháp...</span>
+                  </>
+                ) : (
+                  <>
+                    <Save className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Lưu nháp</span>
+                  </>
+                )}
               </button>
               <button
                 type="button"
-                disabled={saving}
+                disabled={isSaving}
+                aria-busy={savingTarget === "published"}
                 onClick={() => handleSave("published")}
-                className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-slate-900 px-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                className={cn(
+                  "inline-flex h-7 items-center gap-1.5 rounded-lg bg-slate-900 px-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer",
+                  savingTarget === "published" && "disabled:opacity-85",
+                )}
               >
-                <Send className="h-3.5 w-3.5" />
-                <span>{saving ? "Đang lưu..." : "Xuất bản"}</span>
+                {savingTarget === "published" ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>{isPublished ? "Đang cập nhật..." : "Đang xuất bản..."}</span>
+                  </>
+                ) : (
+                  <>
+                    <Send className="h-3.5 w-3.5" />
+                    <span>{isPublished ? "Cập nhật" : "Xuất bản"}</span>
+                  </>
+                )}
               </button>
             </>
           )}

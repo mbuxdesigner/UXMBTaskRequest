@@ -9,6 +9,7 @@ import {
   type BlockTextColor,
 } from "./notionBlocks"
 import { cn } from "@/lib/utils"
+import { KnowledgeImage } from "./KnowledgeImage"
 
 export interface TocHeading {
   id: string
@@ -130,7 +131,7 @@ function renderInline(text: string): React.ReactNode[] {
     const imgMatch = tok.match(/^!\[([^\]]*)\]\(([^)]+)\)$/)
     if (imgMatch) {
       return (
-        <img
+        <KnowledgeImage
           key={i}
           src={imgMatch[2]}
           alt={imgMatch[1] || "image"}

@@ -1674,6 +1674,9 @@ const DRIVE_TAXONOMY_MAP: Record<string, string> = {
   "tasks": "04_Task_Attachments",
   "UX_Portal_Avatars": "05_User_Avatars",
   "avatars": "05_User_Avatars",
+  "UX_Knowledge_Hub": "06_Knowledge",
+  "knowledge": "06_Knowledge",
+  "06_Knowledge": "06_Knowledge",
 }
 
 /**
@@ -1686,6 +1689,7 @@ export async function uploadFileToDrive(
   success: boolean
   fileUrl?: string
   downloadUrl?: string
+  directUrl?: string
   thumbnailUrl?: string
   fileId?: string
   fileName?: string
@@ -1739,6 +1743,9 @@ export async function uploadFileToDrive(
         success: true,
         fileUrl: data.file_url,
         downloadUrl: data.download_url,
+        directUrl:
+          data.direct_url ||
+          (fileId ? `https://lh3.googleusercontent.com/d/${encodeURIComponent(fileId)}` : undefined),
         thumbnailUrl: data.thumbnail_url || (fileId ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w1200` : undefined),
         fileId: fileId || undefined,
         fileName: data.file_name || file.name,

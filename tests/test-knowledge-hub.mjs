@@ -17,7 +17,11 @@ import {
   sortPinnedKnowledgeItems,
 } from "../src/lib/knowledgeOrder.ts"
 import { parseHashRoute } from "../src/lib/postLoginRouting.ts"
-import { normalizeDriveImageUrl } from "../src/lib/driveImageUrl.ts"
+import {
+  extractGoogleDriveFileId,
+  getDriveImageCandidates,
+  normalizeDriveImageUrl,
+} from "../src/lib/driveImageUrl.ts"
 import { normalizeNavOrderConfig, normalizeRoleNavConfig } from "../src/config/navVisibilityConfig.ts"
 import {
   analyzeDocumentForBeautify,
@@ -281,6 +285,35 @@ assert.match(backendSource, /function handleReorderPinnedKnowledge/)
 assert.match(backendSource, /String\(user\.role \|\| ""\) !== "Admin"/)
 assert.match(backendSource, /delete toSave\.pinnedOrder;/)
 console.log("✓ Admin hold-to-drag pinned article reordering contract passed")
+
+// 11. Drive image multi-candidate fallback & ANYONE_WITH_LINK sharing fallback
+assert.equal(
+  extractGoogleDriveFileId("https://drive.google.com/file/d/abc123XYZ/view?usp=sharing"),
+  "abc123XYZ",
+)
+assert.equal(
+  extractGoogleDriveFileId("https://drive.google.com/thumbnail?id=abc123XYZ&sz=w1200"),
+  "abc123XYZ",
+)
+assert.equal(
+  extractGoogleDriveFileId("https://lh3.googleusercontent.com/d/abc123XYZ=w1600"),
+  "abc123XYZ",
+)
+assert.deepEqual(
+  getDriveImageCandidates("https://drive.google.com/file/d/abc123XYZ/view", "w1600", "blob:http://localhost/preview"),
+  [
+    "https://lh3.googleusercontent.com/d/abc123XYZ=w1600",
+    "https://drive.google.com/thumbnail?id=abc123XYZ&sz=w1600",
+    "https://drive.google.com/uc?export=view&id=abc123XYZ",
+    "https://drive.google.com/file/d/abc123XYZ/view",
+    "blob:http://localhost/preview",
+  ],
+)
+assert.match(backendSource, /DriveApp\.Access\.DOMAIN_WITH_LINK[\s\S]*?DriveApp\.Access\.ANYONE_WITH_LINK/)
+assert.match(backendSource, /direct_url:/)
+const knowledgeImageSource = readFileSync(new URL("../src/components/knowledge/KnowledgeImage.tsx", import.meta.url), "utf8")
+assert.match(knowledgeImageSource, /referrerPolicy="no-referrer"/)
+console.log("✓ Drive image multi-candidate fallback & sharing fallback passed")
 
 // 10. Auto-detect & beautify engine (docBeautifier.ts)
 const rawDraftContent = [

@@ -11,6 +11,7 @@ import { syncMasterDataToSheet } from "./googleSheetService"
 import { KNOWLEDGE_DASHBOARDS } from "@/components/knowledge/dashboards/registry"
 import { CANVAS_TEMPLATES } from "@/components/knowledge/canvas/canvasConfig"
 import { canViewKnowledgeItem } from "@/lib/knowledgePermissions"
+import { normalizeDriveImageUrl } from "@/lib/driveImageUrl"
 import type {
   KnowledgeComment,
   KnowledgeItem,
@@ -20,6 +21,37 @@ import type {
 const STORAGE_INDEX_KEY = "ux_mb_knowledge_index_v1"
 const STORAGE_ITEM_PREFIX = "ux_mb_knowledge_item_v1_"
 const STORAGE_DELETED_KEY = "ux_mb_knowledge_deleted_v1"
+
+let mutationSeqCounter = 0
+const pendingMetaPatches = new Map<string, { seq: number; patch: Partial<KnowledgeItemMeta> }>()
+const pendingDeletedIds = new Set<string>()
+
+function beginPendingMetaPatch(id: string, patch: Partial<KnowledgeItemMeta>): number {
+  mutationSeqCounter += 1
+  pendingMetaPatches.set(id, { seq: mutationSeqCounter, patch })
+  return mutationSeqCounter
+}
+
+function isLatestPendingMetaPatch(id: string, seq: number): boolean {
+  const current = pendingMetaPatches.get(id)
+  return !current || current.seq === seq
+}
+
+function endPendingMetaPatch(id: string, seq: number): void {
+  const current = pendingMetaPatches.get(id)
+  if (current && current.seq === seq) {
+    pendingMetaPatches.delete(id)
+  }
+}
+
+function applyPendingMutationsToList(list: KnowledgeItemMeta[]): KnowledgeItemMeta[] {
+  return list
+    .filter((item) => item && item.id && !pendingDeletedIds.has(item.id))
+    .map((item) => {
+      const pending = pendingMetaPatches.get(item.id)
+      return pending ? { ...item, ...pending.patch } : item
+    })
+}
 
 const SEED_TITLE_BY_ARTIFACT_ID: Record<string, string> = {
   "art-quy-trinh-7-khau": "Quy trình 7 khâu UX MBBank",
@@ -49,7 +81,7 @@ const SEED_COVER_BY_ID: Record<string, string> = {
 export function getDefaultKnowledgeCover(
   item: Pick<KnowledgeItemMeta, "id" | "type" | "category" | "coverUrl">,
 ): string {
-  if (item.coverUrl && item.coverUrl.trim()) return item.coverUrl.trim()
+  if (item.coverUrl && item.coverUrl.trim()) return normalizeDriveImageUrl(item.coverUrl)
   if (SEED_COVER_BY_ID[item.id]) return SEED_COVER_BY_ID[item.id]
   let hash = 0
   const seed = `${item.id}:${item.type}:${item.category}`
@@ -170,6 +202,15 @@ function markKnowledgeDeleted(id: string): void {
   } catch {}
 }
 
+function unmarkKnowledgeDeleted(id: string): void {
+  try {
+    const set = getDeletedKnowledgeIds()
+    if (set.delete(id)) {
+      localStorage.setItem(STORAGE_DELETED_KEY, JSON.stringify(Array.from(set)))
+    }
+  } catch {}
+}
+
 export function getCachedKnowledgeIndex(session?: UserSession | null): KnowledgeItemMeta[] {
   const deleted = getDeletedKnowledgeIds()
   const seeds = getSeedKnowledgeItems()
@@ -253,11 +294,33 @@ function saveLocalKnowledgeItem(item: KnowledgeItem): void {
   } catch {}
 }
 
-function removeLocalKnowledgeItem(id: string): void {
-  markKnowledgeDeleted(id)
+function removeLocalKnowledgeItem(id: string, markDeleted = true): void {
+  if (markDeleted) {
+    markKnowledgeDeleted(id)
+  } else {
+    try {
+      localStorage.removeItem(`${STORAGE_ITEM_PREFIX}${id}`)
+    } catch {}
+  }
   try {
     const current = getCachedKnowledgeIndex().filter((m) => m.id !== id)
     localStorage.setItem(STORAGE_INDEX_KEY, JSON.stringify(current))
+  } catch {}
+}
+
+function patchLocalKnowledgeMeta(id: string, patch: Partial<KnowledgeItemMeta>): void {
+  try {
+    const current = getCachedKnowledgeIndex()
+    const next = current.map((m) => (m.id === id ? { ...m, ...patch } : m))
+    localStorage.setItem(STORAGE_INDEX_KEY, JSON.stringify(next))
+
+    const rawItem = localStorage.getItem(`${STORAGE_ITEM_PREFIX}${id}`)
+    if (rawItem) {
+      const parsed = JSON.parse(rawItem) as KnowledgeItem
+      if (parsed && parsed.id === id) {
+        localStorage.setItem(`${STORAGE_ITEM_PREFIX}${id}`, JSON.stringify({ ...parsed, ...patch }))
+      }
+    }
   } catch {}
 }
 
@@ -350,8 +413,10 @@ export async function fetchKnowledgeIndexFromCloud(session?: UserSession | null)
       })
       cloudItems.forEach((c) => map.set(c.id, c))
 
-      const merged = Array.from(map.values()).sort((a, b) =>
-        String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")),
+      const merged = applyPendingMutationsToList(
+        Array.from(map.values()).sort((a, b) =>
+          String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")),
+        ),
       )
       try {
         localStorage.setItem(STORAGE_INDEX_KEY, JSON.stringify(merged))
@@ -378,11 +443,15 @@ export async function fetchKnowledgeItemFromCloud(id: string): Promise<Knowledge
   return getCachedKnowledgeItem(id)
 }
 
-export async function saveKnowledgeItemToCloud(item: KnowledgeItem): Promise<{
+export async function saveKnowledgeItemToCloud(
+  item: KnowledgeItem,
+  options?: { onOptimistic?: (stamped: KnowledgeItem) => void },
+): Promise<{
   success: boolean
   item: KnowledgeItem
   message?: string
 }> {
+  const previousItem = getCachedKnowledgeItem(item.id)
   const stamped: KnowledgeItem = {
     ...item,
     updatedAt: new Date().toISOString(),
@@ -390,6 +459,8 @@ export async function saveKnowledgeItemToCloud(item: KnowledgeItem): Promise<{
   }
   saveLocalKnowledgeItem(stamped)
   syncKnowledgeDocToAIArtifacts(stamped, false)
+  const seq = beginPendingMetaPatch(stamped.id, toMeta(stamped))
+  options?.onOptimistic?.(stamped)
 
   try {
     const data = await postKnowledgeAction({
@@ -398,26 +469,45 @@ export async function saveKnowledgeItemToCloud(item: KnowledgeItem): Promise<{
     })
     if (data?.status === "success" && data.item) {
       const cloudItem = data.item as KnowledgeItem
-      saveLocalKnowledgeItem(cloudItem)
+      if (isLatestPendingMetaPatch(stamped.id, seq)) {
+        saveLocalKnowledgeItem(cloudItem)
+      }
       return { success: true, item: cloudItem, message: data.message }
     }
     if (data?.status === "forbidden" || data?.status === "error") {
-      return { success: false, item: stamped, message: data.message }
+      if (isLatestPendingMetaPatch(stamped.id, seq)) {
+        if (previousItem) {
+          saveLocalKnowledgeItem(previousItem)
+          syncKnowledgeDocToAIArtifacts(previousItem, false)
+        } else {
+          removeLocalKnowledgeItem(stamped.id, false)
+          syncKnowledgeDocToAIArtifacts(stamped, true)
+        }
+      }
+      return { success: false, item: previousItem || stamped, message: data.message }
     }
   } catch (err) {
     console.warn("saveKnowledgeItemToCloud saved locally; cloud sync pending:", err)
+  } finally {
+    endPendingMetaPatch(stamped.id, seq)
   }
   return { success: true, item: stamped }
 }
 
-export async function deleteKnowledgeItemToCloud(item: KnowledgeItemMeta): Promise<{
+export async function deleteKnowledgeItemToCloud(
+  item: KnowledgeItemMeta,
+  options?: { onOptimistic?: () => void },
+): Promise<{
   success: boolean
   message?: string
 }> {
-  removeLocalKnowledgeItem(item.id)
+  const previousFull = getCachedKnowledgeItem(item.id)
+  pendingDeletedIds.add(item.id)
+  removeLocalKnowledgeItem(item.id, true)
   if (item.type === "doc") {
     syncKnowledgeDocToAIArtifacts({ ...item, comments: [] }, true)
   }
+  options?.onOptimistic?.()
 
   try {
     const data = await postKnowledgeAction({
@@ -425,12 +515,20 @@ export async function deleteKnowledgeItemToCloud(item: KnowledgeItemMeta): Promi
       id: item.id,
     })
     if (data?.status === "forbidden" || data?.status === "error") {
+      unmarkKnowledgeDeleted(item.id)
+      const restoreItem = previousFull || ({ ...item, comments: [] } as KnowledgeItem)
+      saveLocalKnowledgeItem(restoreItem)
+      if (restoreItem.type === "doc") {
+        syncKnowledgeDocToAIArtifacts(restoreItem, false)
+      }
       return { success: false, message: data.message }
     }
     return { success: true, message: data?.message }
   } catch (err) {
     console.warn("deleteKnowledgeItemToCloud removed locally:", err)
     return { success: true }
+  } finally {
+    pendingDeletedIds.delete(item.id)
   }
 }
 
@@ -438,6 +536,7 @@ export async function addKnowledgeComment(
   itemId: string,
   content: string,
   user: UserSession,
+  options?: { onOptimistic?: (updated: KnowledgeItem) => void },
 ): Promise<{ success: boolean; item?: KnowledgeItem; message?: string }> {
   const existing = getCachedKnowledgeItem(itemId)
   if (!existing) return { success: false, message: "Không tìm thấy bài viết." }
@@ -458,6 +557,8 @@ export async function addKnowledgeComment(
     commentCount: (existing.comments || []).length + 1,
   }
   saveLocalKnowledgeItem(updated)
+  const seq = beginPendingMetaPatch(itemId, toMeta(updated))
+  options?.onOptimistic?.(updated)
 
   try {
     const data = await postKnowledgeAction({
@@ -472,10 +573,12 @@ export async function addKnowledgeComment(
     }
     if (data?.status === "forbidden" || data?.status === "error") {
       saveLocalKnowledgeItem(existing)
-      return { success: false, message: data.message }
+      return { success: false, item: existing, message: data.message }
     }
   } catch (err) {
     console.warn("addKnowledgeComment saved locally:", err)
+  } finally {
+    endPendingMetaPatch(itemId, seq)
   }
 
   return { success: true, item: updated }
@@ -484,6 +587,7 @@ export async function addKnowledgeComment(
 export async function deleteKnowledgeComment(
   itemId: string,
   commentId: string,
+  options?: { onOptimistic?: (updated: KnowledgeItem) => void },
 ): Promise<{ success: boolean; item?: KnowledgeItem; message?: string }> {
   const existing = getCachedKnowledgeItem(itemId)
   if (!existing) return { success: false, message: "Không tìm thấy bài viết." }
@@ -495,6 +599,8 @@ export async function deleteKnowledgeComment(
     commentCount: nextComments.length,
   }
   saveLocalKnowledgeItem(updated)
+  const seq = beginPendingMetaPatch(itemId, toMeta(updated))
+  options?.onOptimistic?.(updated)
 
   try {
     const data = await postKnowledgeAction({
@@ -508,10 +614,12 @@ export async function deleteKnowledgeComment(
     }
     if (data?.status === "forbidden" || data?.status === "error") {
       saveLocalKnowledgeItem(existing)
-      return { success: false, message: data.message }
+      return { success: false, item: existing, message: data.message }
     }
   } catch (err) {
     console.warn("deleteKnowledgeComment saved locally:", err)
+  } finally {
+    endPendingMetaPatch(itemId, seq)
   }
 
   return { success: true, item: updated }
@@ -520,6 +628,7 @@ export async function deleteKnowledgeComment(
 export async function toggleKnowledgeCommentsLock(
   itemId: string,
   locked: boolean,
+  options?: { onOptimistic?: (updated: KnowledgeItem) => void },
 ): Promise<{ success: boolean; item?: KnowledgeItem; message?: string }> {
   const existing = getCachedKnowledgeItem(itemId)
   if (!existing) return { success: false, message: "Không tìm thấy bài viết." }
@@ -529,6 +638,8 @@ export async function toggleKnowledgeCommentsLock(
     commentsLocked: locked,
   }
   saveLocalKnowledgeItem(updated)
+  const seq = beginPendingMetaPatch(itemId, toMeta(updated))
+  options?.onOptimistic?.(updated)
 
   try {
     const data = await postKnowledgeAction({
@@ -543,10 +654,12 @@ export async function toggleKnowledgeCommentsLock(
     }
     if (data?.status === "forbidden" || data?.status === "error") {
       saveLocalKnowledgeItem(existing)
-      return { success: false, message: data.message }
+      return { success: false, item: existing, message: data.message }
     }
   } catch (err) {
     console.warn("toggleKnowledgeCommentsLock saved locally:", err)
+  } finally {
+    endPendingMetaPatch(itemId, seq)
   }
 
   return { success: true, item: updated }
@@ -555,16 +668,152 @@ export async function toggleKnowledgeCommentsLock(
 export async function toggleKnowledgeItemPin(
   itemMeta: KnowledgeItemMeta,
   pinned: boolean,
-): Promise<{ success: boolean; item: KnowledgeItem; message?: string }> {
-  const existing =
-    getCachedKnowledgeItem(itemMeta.id) ||
-    ({ ...itemMeta, comments: [] } as KnowledgeItem)
-
-  const updated: KnowledgeItem = {
-    ...existing,
+  options?: { pinnedOrder?: number; onOptimistic?: (meta: KnowledgeItemMeta) => void },
+): Promise<{ success: boolean; stale?: boolean; item: KnowledgeItem; message?: string }> {
+  const nextPinnedAt = pinned ? new Date().toISOString() : undefined
+  const nextPinnedOrder = pinned ? options?.pinnedOrder : undefined
+  const prevPatch: Partial<KnowledgeItemMeta> = {
+    pinned: itemMeta.pinned,
+    pinnedAt: itemMeta.pinnedAt,
+    pinnedOrder: itemMeta.pinnedOrder,
+  }
+  const nextPatch: Partial<KnowledgeItemMeta> = {
     pinned,
-    pinnedAt: pinned ? new Date().toISOString() : undefined,
+    pinnedAt: nextPinnedAt,
+    ...(pinned ? (nextPinnedOrder !== undefined ? { pinnedOrder: nextPinnedOrder } : {}) : { pinnedOrder: undefined }),
+  }
+  const optimisticMeta: KnowledgeItemMeta = { ...itemMeta, ...nextPatch }
+
+  patchLocalKnowledgeMeta(itemMeta.id, nextPatch)
+  const seq = beginPendingMetaPatch(itemMeta.id, nextPatch)
+  options?.onOptimistic?.(optimisticMeta)
+
+  const cachedFull = getCachedKnowledgeItem(itemMeta.id)
+  const basePayload = cachedFull ? { ...cachedFull } : { ...itemMeta }
+  const cloudPayload = {
+    ...basePayload,
+    pinned,
+    pinnedAt: pinned ? nextPinnedAt : "",
+    pinnedOrder: pinned ? nextPinnedOrder : null,
   }
 
-  return saveKnowledgeItemToCloud(updated)
+  try {
+    const data = await postKnowledgeAction({
+      action: "save_knowledge_item",
+      item: cloudPayload,
+    })
+
+    if (!isLatestPendingMetaPatch(itemMeta.id, seq)) {
+      return {
+        success: true,
+        stale: true,
+        item: (cachedFull ? { ...cachedFull, ...nextPatch } : { ...optimisticMeta, comments: [] }) as KnowledgeItem,
+      }
+    }
+
+    if (data?.status === "success" && data.item) {
+      const cloudItem = data.item as KnowledgeItem
+      saveLocalKnowledgeItem(cloudItem)
+      return { success: true, item: cloudItem, message: data.message }
+    }
+
+    if (data?.status === "forbidden" || data?.status === "error") {
+      patchLocalKnowledgeMeta(itemMeta.id, prevPatch)
+      const rollbackItem = (
+        cachedFull ? { ...cachedFull, ...prevPatch } : { ...itemMeta, ...prevPatch, comments: [] }
+      ) as KnowledgeItem
+      return { success: false, item: rollbackItem, message: data.message }
+    }
+  } catch (err) {
+    console.warn("toggleKnowledgeItemPin saved locally; cloud sync pending:", err)
+  } finally {
+    endPendingMetaPatch(itemMeta.id, seq)
+  }
+
+  return {
+    success: true,
+    item: (cachedFull ? { ...cachedFull, ...nextPatch } : { ...optimisticMeta, comments: [] }) as KnowledgeItem,
+  }
+}
+
+export async function reorderPinnedKnowledgeItems(
+  orderedIds: string[],
+  options?: { onOptimistic?: (orderMap: Record<string, number>) => void },
+): Promise<{ success: boolean; stale?: boolean; message?: string }> {
+  if (!Array.isArray(orderedIds) || orderedIds.length === 0) {
+    return { success: true }
+  }
+
+  const orderMap: Record<string, number> = {}
+  orderedIds.forEach((id, idx) => {
+    orderMap[id] = idx
+  })
+
+  const cachedIndex = getCachedKnowledgeIndex()
+  const prevById = new Map<string, number | undefined>()
+  cachedIndex.forEach((m) => {
+    if (orderMap[m.id] !== undefined) {
+      prevById.set(m.id, m.pinnedOrder)
+    }
+  })
+
+  const seqById = new Map<string, number>()
+  orderedIds.forEach((id, idx) => {
+    patchLocalKnowledgeMeta(id, { pinnedOrder: idx })
+    seqById.set(id, beginPendingMetaPatch(id, { pinnedOrder: idx }))
+  })
+  options?.onOptimistic?.(orderMap)
+
+  try {
+    const data = await postKnowledgeAction({
+      action: "reorder_pinned_knowledge",
+      ordered_ids: orderedIds,
+    })
+
+    const hasNewer = orderedIds.some((id) => !isLatestPendingMetaPatch(id, seqById.get(id) || 0))
+    if (hasNewer) {
+      return { success: true, stale: true }
+    }
+
+    if (data?.status === "success") {
+      return { success: true }
+    }
+
+    // Graceful fallback if Apps Script backend has not been redeployed yet
+    if (
+      data?.status === "error" &&
+      typeof data.message === "string" &&
+      data.message.includes("Unknown POST action")
+    ) {
+      const changed = cachedIndex.filter((m) => orderMap[m.id] !== undefined && m.pinnedOrder !== orderMap[m.id])
+      await Promise.all(
+        changed.map((m) => {
+          const cachedFull = getCachedKnowledgeItem(m.id)
+          const payload = cachedFull
+            ? { ...cachedFull, pinnedOrder: orderMap[m.id] }
+            : { ...m, pinnedOrder: orderMap[m.id] }
+          return postKnowledgeAction({ action: "save_knowledge_item", item: payload })
+        }),
+      )
+      return { success: true }
+    }
+
+    if (data?.status === "forbidden" || data?.status === "error") {
+      orderedIds.forEach((id) => {
+        const seq = seqById.get(id) || 0
+        if (isLatestPendingMetaPatch(id, seq)) {
+          patchLocalKnowledgeMeta(id, { pinnedOrder: prevById.get(id) })
+        }
+      })
+      return { success: false, message: data.message }
+    }
+  } catch (err) {
+    console.warn("reorderPinnedKnowledgeItems saved locally; cloud sync pending:", err)
+  } finally {
+    orderedIds.forEach((id) => {
+      endPendingMetaPatch(id, seqById.get(id) || 0)
+    })
+  }
+
+  return { success: true }
 }

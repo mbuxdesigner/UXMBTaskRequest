@@ -71,6 +71,10 @@ export function canPinKnowledgeItem(
   return canEditKnowledgeItem(user, item)
 }
 
+export function canReorderPinnedKnowledge(role?: UserRole | string): boolean {
+  return role === "Admin"
+}
+
 export function canDeleteKnowledgeItem(
   user?: KnowledgeActor | null,
   item?: Pick<KnowledgeItemMeta, "authorEmail" | "dashboardKey"> | null,

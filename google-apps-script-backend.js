@@ -786,6 +786,9 @@ function doPost(e) {
     if (action === "toggle_knowledge_comments_lock") {
       return handleToggleKnowledgeCommentsLock(data);
     }
+    if (action === "reorder_pinned_knowledge") {
+      return handleReorderPinnedKnowledge(data);
+    }
 
     return createJsonResponse({
       status: "error",
@@ -4771,7 +4774,12 @@ function handleUploadFile(data) {
     const mimeType = String(data.mimeType || "application/octet-stream")
       .trim()
       .toLowerCase();
-    const folderName = data.folderName || "04_Task_Attachments";
+    const rawFolderName = String(data.folderName || "04_Task_Attachments").trim();
+    const folderName =
+      rawFolderName.toLowerCase() === "ux_knowledge_hub" ||
+      rawFolderName.toLowerCase() === "knowledge"
+        ? "06_Knowledge"
+        : rawFolderName;
 
     if (!base64Data) {
       return createJsonResponse({
@@ -4783,6 +4791,7 @@ function handleUploadFile(data) {
       "02_AI_Documents_Artifacts",
       "03_Event_Photos_Media",
       "04_Task_Attachments",
+      "06_Knowledge",
     ];
     if (allowedFolders.indexOf(String(folderName)) === -1) {
       return createJsonResponse({
@@ -4865,20 +4874,30 @@ function handleUploadFile(data) {
     }
 
     // Lấy Folder theo quy hoạch chuẩn bên trong Root Drive
-    const folder = getTargetDriveFolder(folderName);
+    const folder =
+      folderName === "06_Knowledge"
+        ? getKnowledgeHubFolders_().mediaFolder
+        : getTargetDriveFolder(folderName);
 
     // Giải mã Base64
     const decoded = Utilities.base64Decode(base64Data);
     const blob = Utilities.newBlob(decoded, mimeType, fileName);
     const file = folder.createFile(blob);
 
-    // Chỉ cấp quyền xem trong nội bộ domain MB; tuyệt đối không fallback public link.
+    // Ưu tiên quyền xem nội bộ domain MB; fallback ANYONE_WITH_LINK nếu tài khoản Drive cá nhân không hỗ trợ DOMAIN_WITH_LINK.
     try {
       file.setSharing(
         DriveApp.Access.DOMAIN_WITH_LINK,
         DriveApp.Permission.VIEW,
       );
-    } catch (e) {}
+    } catch (e1) {
+      try {
+        file.setSharing(
+          DriveApp.Access.ANYONE_WITH_LINK,
+          DriveApp.Permission.VIEW,
+        );
+      } catch (e2) {}
+    }
 
     const fileId = file.getId();
     const previewUrl = "https://drive.google.com/file/d/" + fileId + "/view";
@@ -4913,6 +4932,8 @@ function handleUploadFile(data) {
       file_url: previewUrl,
       download_url: downloadUrl,
       folder_name: folder.getName(),
+      direct_url:
+        "https://lh3.googleusercontent.com/d/" + encodeURIComponent(fileId),
       thumbnail_url:
         "https://drive.google.com/thumbnail?id=" +
         encodeURIComponent(fileId) +
@@ -6712,7 +6733,23 @@ function getKnowledgeHubFolders_() {
   const getOrCreateSub = function (parent, name) {
     const it = parent.getFoldersByName(name);
     if (it.hasNext()) return it.next();
-    return parent.createFolder(name);
+    const created = parent.createFolder(name);
+    if (name === "media") {
+      try {
+        created.setSharing(
+          DriveApp.Access.DOMAIN_WITH_LINK,
+          DriveApp.Permission.VIEW,
+        );
+      } catch (e1) {
+        try {
+          created.setSharing(
+            DriveApp.Access.ANYONE_WITH_LINK,
+            DriveApp.Permission.VIEW,
+          );
+        } catch (e2) {}
+      }
+    }
+    return created;
   };
   return {
     hubFolder: hubFolder,
@@ -6792,37 +6829,150 @@ function toKnowledgeMetaServer_(item) {
   return copy;
 }
 
-function readKnowledgeArticleFile_(articlesFolder, id) {
+function sanitizeKnowledgeArticleTitle_(title) {
+  return String(title || "")
+    .replace(/[\\/:*?"<>|\r\n\t\u0000-\u001F]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^\.+|\.+$/g, "")
+    .slice(0, 100)
+    .trim();
+}
+
+function buildKnowledgeArticleFileName_(articlesFolder, title, id, existingFileId) {
   const safeId = String(id || "").replace(/[^a-zA-Z0-9._-]/g, "_");
-  const files = articlesFolder.getFilesByName(safeId + ".json");
-  if (!files.hasNext()) return null;
+  const cleanTitle = sanitizeKnowledgeArticleTitle_(title);
+  const baseName =
+    cleanTitle && cleanTitle.toLowerCase() !== "_index" ? cleanTitle : safeId;
+  const candidate = baseName + ".json";
+  const files = articlesFolder.getFilesByName(candidate);
+  let hasConflict = false;
+  while (files.hasNext()) {
+    const f = files.next();
+    if (!existingFileId || f.getId() !== existingFileId) {
+      hasConflict = true;
+      break;
+    }
+  }
+  if (!hasConflict) return candidate;
+  const shortSuffix = safeId.slice(-6) || String(Date.now()).slice(-6);
+  return baseName + " (" + shortSuffix + ").json";
+}
+
+function findKnowledgeArticleFile_(hubFolder, articlesFolder, id, knownDriveFileId) {
+  const safeId = String(id || "").replace(/[^a-zA-Z0-9._-]/g, "_");
+  const matchesArticleId_ = function (file) {
+    try {
+      const parsed = JSON.parse(file.getBlob().getDataAsString("UTF-8") || "null");
+      return Boolean(parsed && parsed.id === id);
+    } catch (e) {
+      return false;
+    }
+  };
+
+  let indexMeta = null;
+  if (hubFolder) {
+    const index = readKnowledgeIndex_(hubFolder);
+    for (let i = 0; i < index.length; i += 1) {
+      if (index[i] && index[i].id === id) {
+        indexMeta = index[i];
+        break;
+      }
+    }
+  }
+
+  const candidateDriveId = String(
+    knownDriveFileId || (indexMeta && indexMeta.driveFileId) || "",
+  ).trim();
+  if (candidateDriveId) {
+    try {
+      const byId = DriveApp.getFileById(candidateDriveId);
+      if (byId && !byId.isTrashed() && matchesArticleId_(byId)) {
+        return byId;
+      }
+    } catch (e) {}
+  }
+
+  const legacyFiles = articlesFolder.getFilesByName(safeId + ".json");
+  while (legacyFiles.hasNext()) {
+    const f = legacyFiles.next();
+    if (!f.isTrashed()) return f;
+  }
+
+  if (indexMeta && indexMeta.title) {
+    const cleanTitle = sanitizeKnowledgeArticleTitle_(indexMeta.title);
+    if (cleanTitle) {
+      const titleFiles = articlesFolder.getFilesByName(cleanTitle + ".json");
+      while (titleFiles.hasNext()) {
+        const f = titleFiles.next();
+        if (!f.isTrashed() && matchesArticleId_(f)) return f;
+      }
+    }
+  }
+
+  const allFiles = articlesFolder.getFiles();
+  while (allFiles.hasNext()) {
+    const f = allFiles.next();
+    if (!f.isTrashed() && /\.json$/i.test(f.getName()) && matchesArticleId_(f)) {
+      return f;
+    }
+  }
+
+  return null;
+}
+
+function readKnowledgeArticleFile_(articlesFolder, id, hubFolder) {
+  const file = findKnowledgeArticleFile_(hubFolder, articlesFolder, id, "");
+  if (!file) return null;
   try {
-    return JSON.parse(files.next().getBlob().getDataAsString("UTF-8") || "null");
+    return JSON.parse(file.getBlob().getDataAsString("UTF-8") || "null");
   } catch (e) {
     return null;
   }
 }
 
-function writeKnowledgeArticleFile_(articlesFolder, id, item) {
-  const safeId = String(id || "").replace(/[^a-zA-Z0-9._-]/g, "_");
-  const fileName = safeId + ".json";
-  const payload = JSON.stringify(item);
-  const files = articlesFolder.getFilesByName(fileName);
-  let file;
-  if (files.hasNext()) {
-    file = files.next();
-    file.setContent(payload);
-  } else {
-    file = articlesFolder.createFile(fileName, payload, "application/json");
+function writeKnowledgeArticleFile_(articlesFolder, id, item, hubFolder) {
+  const existingFile = findKnowledgeArticleFile_(
+    hubFolder,
+    articlesFolder,
+    id,
+    item && item.driveFileId,
+  );
+  const desiredFileName = buildKnowledgeArticleFileName_(
+    articlesFolder,
+    item && item.title,
+    id,
+    existingFile ? existingFile.getId() : "",
+  );
+
+  if (existingFile) {
+    if (existingFile.getName() !== desiredFileName) {
+      existingFile.setName(desiredFileName);
+    }
+    item.driveFileId = existingFile.getId();
+    existingFile.setContent(JSON.stringify(item));
+    return existingFile.getId();
   }
+
+  const file = articlesFolder.createFile(
+    desiredFileName,
+    JSON.stringify(item),
+    "application/json",
+  );
+  item.driveFileId = file.getId();
+  file.setContent(JSON.stringify(item));
   return file.getId();
 }
 
-function deleteKnowledgeArticleFile_(articlesFolder, id) {
+function deleteKnowledgeArticleFile_(articlesFolder, id, hubFolder) {
+  const file = findKnowledgeArticleFile_(hubFolder, articlesFolder, id, "");
+  if (file) {
+    file.setTrashed(true);
+  }
   const safeId = String(id || "").replace(/[^a-zA-Z0-9._-]/g, "_");
-  const files = articlesFolder.getFilesByName(safeId + ".json");
-  while (files.hasNext()) {
-    files.next().setTrashed(true);
+  const legacyFiles = articlesFolder.getFilesByName(safeId + ".json");
+  while (legacyFiles.hasNext()) {
+    legacyFiles.next().setTrashed(true);
   }
 }
 
@@ -6856,7 +7006,7 @@ function handleGetKnowledgeItem(data) {
     return createJsonResponse({ status: "error", message: "Thiếu mã bài viết." });
   }
   const folders = getKnowledgeHubFolders_();
-  const item = readKnowledgeArticleFile_(folders.articlesFolder, id);
+  const item = readKnowledgeArticleFile_(folders.articlesFolder, id, folders.hubFolder);
   if (!item) {
     return createJsonResponse({ status: "not_found", message: "Không tìm thấy bài viết trên Drive." });
   }
@@ -6888,7 +7038,7 @@ function handleSaveKnowledgeItem(data) {
   lock.waitLock(20000);
   try {
     const folders = getKnowledgeHubFolders_();
-    const existing = readKnowledgeArticleFile_(folders.articlesFolder, incoming.id);
+    const existing = readKnowledgeArticleFile_(folders.articlesFolder, incoming.id, folders.hubFolder);
     const role = String(user.role || "");
     const isInternal = role === "Admin" || role === "Design Owner" || role === "Designer";
 
@@ -6906,10 +7056,14 @@ function handleSaveKnowledgeItem(data) {
     const toSave = Object.assign({}, existing || {}, incoming, {
       updatedAt: new Date().toISOString(),
     });
+    if (incoming.pinned === false || !toSave.pinned) {
+      delete toSave.pinnedAt;
+      delete toSave.pinnedOrder;
+    }
     if (existing && Array.isArray(existing.comments) && !Array.isArray(incoming.comments)) {
       toSave.comments = existing.comments;
     }
-    const driveFileId = writeKnowledgeArticleFile_(folders.articlesFolder, toSave.id, toSave);
+    const driveFileId = writeKnowledgeArticleFile_(folders.articlesFolder, toSave.id, toSave, folders.hubFolder);
     toSave.driveFileId = driveFileId;
 
     const index = readKnowledgeIndex_(folders.hubFolder);
@@ -6950,7 +7104,7 @@ function handleDeleteKnowledgeItem(data) {
   lock.waitLock(20000);
   try {
     const folders = getKnowledgeHubFolders_();
-    const existing = readKnowledgeArticleFile_(folders.articlesFolder, id);
+    const existing = readKnowledgeArticleFile_(folders.articlesFolder, id, folders.hubFolder);
     if (existing) {
       if (existing.dashboardKey) {
         return createJsonResponse({ status: "forbidden", message: "Không thể xóa Dashboard hệ thống." });
@@ -6959,7 +7113,7 @@ function handleDeleteKnowledgeItem(data) {
         return createJsonResponse({ status: "forbidden", message: "Chỉ Admin hoặc tác giả mới có quyền xóa." });
       }
     }
-    deleteKnowledgeArticleFile_(folders.articlesFolder, id);
+    deleteKnowledgeArticleFile_(folders.articlesFolder, id, folders.hubFolder);
     const nextIndex = readKnowledgeIndex_(folders.hubFolder).filter(function (m) {
       return m.id !== id;
     });
@@ -6994,7 +7148,7 @@ function handleAddKnowledgeComment(data) {
   lock.waitLock(20000);
   try {
     const folders = getKnowledgeHubFolders_();
-    const item = readKnowledgeArticleFile_(folders.articlesFolder, id) || (data && data.item_snapshot);
+    const item = readKnowledgeArticleFile_(folders.articlesFolder, id, folders.hubFolder) || (data && data.item_snapshot);
     if (!item) {
       return createJsonResponse({ status: "not_found", message: "Không tìm thấy bài viết." });
     }
@@ -7006,7 +7160,7 @@ function handleAddKnowledgeComment(data) {
     item.comments = comments;
     item.commentCount = comments.length;
 
-    const driveFileId = writeKnowledgeArticleFile_(folders.articlesFolder, id, item);
+    const driveFileId = writeKnowledgeArticleFile_(folders.articlesFolder, id, item, folders.hubFolder);
     item.driveFileId = driveFileId;
 
     const index = readKnowledgeIndex_(folders.hubFolder);
@@ -7045,7 +7199,7 @@ function handleDeleteKnowledgeComment(data) {
   lock.waitLock(20000);
   try {
     const folders = getKnowledgeHubFolders_();
-    const item = readKnowledgeArticleFile_(folders.articlesFolder, id);
+    const item = readKnowledgeArticleFile_(folders.articlesFolder, id, folders.hubFolder);
     if (!item) {
       return createJsonResponse({ status: "not_found", message: "Không tìm thấy bài viết." });
     }
@@ -7066,7 +7220,7 @@ function handleDeleteKnowledgeComment(data) {
       return c.id !== commentId;
     });
     item.commentCount = item.comments.length;
-    writeKnowledgeArticleFile_(folders.articlesFolder, id, item);
+    writeKnowledgeArticleFile_(folders.articlesFolder, id, item, folders.hubFolder);
 
     const index = readKnowledgeIndex_(folders.hubFolder);
     const meta = toKnowledgeMetaServer_(item);
@@ -7102,12 +7256,12 @@ function handleToggleKnowledgeCommentsLock(data) {
   lock.waitLock(20000);
   try {
     const folders = getKnowledgeHubFolders_();
-    const item = readKnowledgeArticleFile_(folders.articlesFolder, id) || (data && data.item_snapshot);
+    const item = readKnowledgeArticleFile_(folders.articlesFolder, id, folders.hubFolder) || (data && data.item_snapshot);
     if (!item) {
       return createJsonResponse({ status: "not_found", message: "Không tìm thấy bài viết." });
     }
     item.commentsLocked = locked;
-    item.driveFileId = writeKnowledgeArticleFile_(folders.articlesFolder, id, item);
+    item.driveFileId = writeKnowledgeArticleFile_(folders.articlesFolder, id, item, folders.hubFolder);
 
     const index = readKnowledgeIndex_(folders.hubFolder);
     const meta = toKnowledgeMetaServer_(item);
@@ -7122,6 +7276,58 @@ function handleToggleKnowledgeCommentsLock(data) {
     if (!found) nextIndex.unshift(meta);
     writeKnowledgeIndex_(folders.hubFolder, nextIndex);
     return createJsonResponse({ status: "success", item: item });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleReorderPinnedKnowledge(data) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const user = findUserBySessionToken(ss, String((data && data.session_token) || "").trim());
+  if (!user) {
+    return createJsonResponse({ status: "unauthorized", message: "Phiên đăng nhập không hợp lệ hoặc đã hết hạn." });
+  }
+  const csrfResult = validateCsrfToken(data, user);
+  if (!csrfResult.valid) {
+    return createJsonResponse({ status: "forbidden", message: csrfResult.message });
+  }
+  if (String(user.role || "") !== "Admin") {
+    return createJsonResponse({ status: "forbidden", message: "Chỉ Admin mới có quyền sắp xếp thứ tự bài viết ghim." });
+  }
+  const orderedIds = Array.isArray(data && data.ordered_ids)
+    ? data.ordered_ids.map(function (v) { return String(v || "").trim(); }).filter(Boolean)
+    : [];
+  if (orderedIds.length === 0) {
+    return createJsonResponse({ status: "error", message: "Danh sách thứ tự bài viết không hợp lệ." });
+  }
+
+  const orderMap = {};
+  orderedIds.forEach(function (id, idx) {
+    orderMap[id] = idx;
+  });
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const folders = getKnowledgeHubFolders_();
+    const index = readKnowledgeIndex_(folders.hubFolder);
+    const nextIndex = index.map(function (m) {
+      if (m && orderMap[m.id] !== undefined && m.pinned) {
+        return Object.assign({}, m, { pinnedOrder: orderMap[m.id] });
+      }
+      return m;
+    });
+    writeKnowledgeIndex_(folders.hubFolder, nextIndex);
+
+    orderedIds.forEach(function (id) {
+      const item = readKnowledgeArticleFile_(folders.articlesFolder, id, folders.hubFolder);
+      if (item && item.pinned && item.pinnedOrder !== orderMap[id]) {
+        item.pinnedOrder = orderMap[id];
+        writeKnowledgeArticleFile_(folders.articlesFolder, id, item, folders.hubFolder);
+      }
+    });
+
+    return createJsonResponse({ status: "success", ordered_ids: orderedIds });
   } finally {
     lock.releaseLock();
   }

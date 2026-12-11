@@ -30,6 +30,7 @@ import {
 } from "@/types/knowledge"
 import { uploadFileToDrive } from "@/services/googleSheetService"
 import { KnowledgeDocRenderer } from "./KnowledgeDocRenderer"
+import { KnowledgeImage } from "./KnowledgeImage"
 import { NotionBlockEditor } from "./NotionBlockEditor"
 import { KnowledgeVisibilityControl } from "./KnowledgeVisibilityControl"
 import {
@@ -117,8 +118,21 @@ export function KnowledgeDocEditor({
   const [pinned, setPinned] = useState<boolean>(Boolean(initialItem.pinned))
   const [settingsOpen, setSettingsOpen] = useState(true)
   const [mode, setMode] = useState<"notion" | "markdown" | "preview">("notion")
-  const [saving, setSaving] = useState(false)
+  const [savingTarget, setSavingTarget] = useState<KnowledgeStatus | null>(null)
   const [uploadingCover, setUploadingCover] = useState(false)
+  const isSaving = savingTarget !== null
+  const isBusy = isSaving || uploadingCover
+  const isPublished = initialItem.status === "published"
+  const [localCoverPreview, setLocalCoverPreview] = useState("")
+  const localCoverPreviewRef = useRef("")
+
+  useEffect(() => {
+    return () => {
+      if (localCoverPreviewRef.current.startsWith("blob:")) {
+        URL.revokeObjectURL(localCoverPreviewRef.current)
+      }
+    }
+  }, [])
 
   const [analysis, setAnalysis] = useState<BeautifyAnalysis>(() =>
     analyzeDocumentForBeautify({
@@ -268,9 +282,10 @@ export function KnowledgeDocEditor({
       const uploadFile = ensureImageFileName(file)
       const res = await uploadFileToDrive(uploadFile, "UX_Knowledge_Hub")
       const rawUrl =
+        res?.directUrl ||
         res?.thumbnailUrl ||
         (res?.fileId
-          ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(res.fileId)}&sz=w1600`
+          ? `https://lh3.googleusercontent.com/d/${encodeURIComponent(res.fileId)}=w1600`
           : undefined) ||
         res?.fileUrl ||
         res?.downloadUrl
@@ -287,6 +302,12 @@ export function KnowledgeDocEditor({
   }
 
   const handleCoverUpload = async (file: File) => {
+    const previewUrl = URL.createObjectURL(file)
+    if (localCoverPreviewRef.current.startsWith("blob:")) {
+      URL.revokeObjectURL(localCoverPreviewRef.current)
+    }
+    localCoverPreviewRef.current = previewUrl
+    setLocalCoverPreview(previewUrl)
     setUploadingCover(true)
     const url = await uploadDriveImage(file)
     setUploadingCover(false)
@@ -304,11 +325,12 @@ export function KnowledgeDocEditor({
   }
 
   const handleSubmit = async (targetStatus: KnowledgeStatus) => {
+    if (isBusy) return
     if (!title.trim()) {
       toast.error("Vui lòng nhập tiêu đề bài viết")
       return
     }
-    setSaving(true)
+    setSavingTarget(targetStatus)
     try {
       await onSave({
         ...initialItem,
@@ -327,7 +349,7 @@ export function KnowledgeDocEditor({
         aiEnabled: targetStatus === "published" ? aiEnabled : false,
       })
     } finally {
-      setSaving(false)
+      setSavingTarget(null)
     }
   }
 
@@ -395,6 +417,7 @@ export function KnowledgeDocEditor({
             variant="outline"
             size="sm"
             tactile
+            aria-pressed={showAssistantCard}
             onClick={() => {
               if (showAssistantCard) {
                 setAssistantManualOpen(false)
@@ -433,6 +456,7 @@ export function KnowledgeDocEditor({
             variant="outline"
             size="sm"
             tactile
+            aria-pressed={settingsOpen}
             onClick={() => setSettingsOpen((v) => !v)}
             className={cn(
               "h-8 gap-1.5 text-xs cursor-pointer",
@@ -448,23 +472,54 @@ export function KnowledgeDocEditor({
             variant="outline"
             size="sm"
             tactile
-            disabled={saving}
+            disabled={isBusy}
+            aria-busy={savingTarget === "draft"}
             onClick={() => handleSubmit("draft")}
-            className="h-8 gap-1.5 text-xs cursor-pointer"
+            className={cn(
+              "h-8 gap-1.5 text-xs cursor-pointer",
+              savingTarget === "draft" && "disabled:opacity-85 border-slate-300 bg-slate-50 text-slate-900",
+            )}
           >
-            <Save className="h-3.5 w-3.5" />
-            <span>Lưu nháp</span>
+            {savingTarget === "draft" ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>Đang lưu nháp...</span>
+              </>
+            ) : (
+              <>
+                <Save className="h-3.5 w-3.5" />
+                <span>Lưu nháp</span>
+              </>
+            )}
           </Button>
           <Button
             type="button"
             size="sm"
             tactile
-            disabled={saving}
+            disabled={isBusy}
+            aria-busy={savingTarget === "published" || uploadingCover}
             onClick={() => handleSubmit("published")}
-            className="h-8 gap-1.5 bg-slate-900 text-white hover:bg-slate-800 text-xs cursor-pointer"
+            className={cn(
+              "h-8 gap-1.5 bg-slate-900 text-white hover:bg-slate-800 text-xs cursor-pointer",
+              (savingTarget === "published" || uploadingCover) && "disabled:opacity-85",
+            )}
           >
-            <Send className="h-3.5 w-3.5" />
-            <span>{saving ? "Đang lưu..." : "Xuất bản"}</span>
+            {uploadingCover ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>Đang tải ảnh...</span>
+              </>
+            ) : savingTarget === "published" ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>{isPublished ? "Đang cập nhật..." : "Đang xuất bản..."}</span>
+              </>
+            ) : (
+              <>
+                <Send className="h-3.5 w-3.5" />
+                <span>{isPublished ? "Cập nhật" : "Xuất bản"}</span>
+              </>
+            )}
           </Button>
         </div>
       </div>
@@ -487,7 +542,7 @@ export function KnowledgeDocEditor({
         {/* LEFT: Clean Document Sheet */}
         <div className="flex-1 min-w-0 w-full rounded-2xl border border-slate-200/80 bg-white shadow-2xs overflow-visible min-h-[calc(100vh-148px)]">
           <AnimatePresence initial={false}>
-            {coverUrl && (
+            {(coverUrl || localCoverPreview) && (
               <motion.div
                 initial={{ opacity: 0, height: 0 }}
                 animate={{ opacity: 1, height: "auto" }}
@@ -496,8 +551,9 @@ export function KnowledgeDocEditor({
                 className="overflow-hidden rounded-t-2xl"
               >
                 <div className="group relative h-44 sm:h-56 w-full overflow-hidden border-b border-slate-100 bg-slate-100">
-                  <img
-                    src={normalizeDriveImageUrl(coverUrl)}
+                  <KnowledgeImage
+                    src={coverUrl || localCoverPreview}
+                    fallbackSrc={localCoverPreview || undefined}
                     alt={title || "Cover"}
                     className="size-full object-cover"
                   />
@@ -517,7 +573,14 @@ export function KnowledgeDocEditor({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setCoverUrl("")}
+                      onClick={() => {
+                        setCoverUrl("")
+                        if (localCoverPreviewRef.current.startsWith("blob:")) {
+                          URL.revokeObjectURL(localCoverPreviewRef.current)
+                          localCoverPreviewRef.current = ""
+                        }
+                        setLocalCoverPreview("")
+                      }}
                       className="inline-flex items-center gap-1 rounded-lg bg-black/65 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-md hover:bg-rose-600 cursor-pointer"
                     >
                       <Trash2 className="h-3.5 w-3.5" />

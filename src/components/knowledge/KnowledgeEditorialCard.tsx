@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react"
 import { motion, AnimatePresence } from "framer-motion"
-import { Bot, MessageSquare, Pin, Shield, Users } from "lucide-react"
+import { Bot, GripVertical, MessageSquare, Pin, Shield, Users } from "lucide-react"
 import { UserAvatar } from "@/components/common/UserAvatar"
+import { KnowledgeImage } from "./KnowledgeImage"
 import { springs, staggerItemVariants } from "@/lib/motion"
 import { cn } from "@/lib/utils"
 import type { KnowledgeItemMeta, KnowledgeType } from "@/types/knowledge"
@@ -80,6 +81,7 @@ export function extractCoverTintRgb(url: string, fallback: RgbTuple): Promise<Rg
   return new Promise((resolve) => {
     const img = new Image()
     img.crossOrigin = "anonymous"
+    img.referrerPolicy = "no-referrer"
     img.onload = () => {
       try {
         const size = 24
@@ -145,6 +147,12 @@ export interface KnowledgeEditorialCardProps {
   onOpen: () => void
   canPin?: boolean
   onTogglePin?: () => void
+  reorderable?: boolean
+  isDragging?: boolean
+  isOverlay?: boolean
+  orderIndex?: number
+  onPointerDownCard?: (e: React.PointerEvent<HTMLElement>) => void
+  cardRef?: (el: HTMLElement | null) => void
 }
 
 export function KnowledgeEditorialCard({
@@ -154,6 +162,12 @@ export function KnowledgeEditorialCard({
   onOpen,
   canPin = false,
   onTogglePin,
+  reorderable = false,
+  isDragging = false,
+  isOverlay = false,
+  orderIndex,
+  onPointerDownCard,
+  cardRef,
 }: KnowledgeEditorialCardProps) {
   const fallbackRgb = DEFAULT_TINT_BY_TYPE[item.type]
   const [tintRgb, setTintRgb] = useState<RgbTuple>(
@@ -183,22 +197,34 @@ export function KnowledgeEditorialCard({
 
   return (
     <motion.article
-      layout="position"
-      variants={staggerItemVariants}
-      whileHover={{ y: -4 }}
-      whileTap={{ scale: 0.985 }}
+      ref={cardRef}
+      layout={isOverlay ? undefined : "position"}
+      variants={isOverlay ? undefined : staggerItemVariants}
+      whileHover={isDragging || isOverlay ? undefined : { y: -4 }}
+      whileTap={isDragging || isOverlay ? undefined : { scale: 0.985 }}
       transition={springs.snappy}
+      draggable={false}
+      onPointerDown={onPointerDownCard}
       onClick={onOpen}
       style={{ backgroundColor: `rgb(${r}, ${g}, ${b})` }}
       className={cn(
-        "group relative isolate flex w-full aspect-[4/4.3] sm:aspect-[4/4.6] min-h-[18.5rem] flex-col overflow-hidden rounded-2xl p-0 shadow-sm hover:shadow-md transition-[box-shadow,background-color] duration-500 cursor-pointer",
+        "group relative isolate flex w-full aspect-[4/4.3] sm:aspect-[4/4.6] min-h-[18.5rem] flex-col overflow-hidden rounded-2xl p-0 shadow-sm hover:shadow-md transition-[box-shadow,background-color] duration-500",
+        reorderable && !isDragging && !isOverlay
+          ? "select-none touch-pan-y cursor-grab"
+          : "cursor-pointer",
+        isDragging &&
+          !isOverlay &&
+          "opacity-35 ring-2 ring-dashed ring-amber-400 scale-[0.98]",
+        isOverlay &&
+          "scale-[1.03] -rotate-1 ring-2 ring-amber-400 shadow-2xl pointer-events-none select-none",
       )}
     >
       {/* Full-bleed background photo + smooth zoom on hover */}
-      <img
+      <KnowledgeImage
         src={coverSrc}
         alt={item.title}
         loading="lazy"
+        draggable={false}
         className="absolute inset-0 size-full object-cover transition-transform duration-700 ease-out motion-safe:group-hover:scale-105 motion-reduce:transition-none"
       />
 
@@ -227,10 +253,21 @@ export function KnowledgeEditorialCard({
       <div className="relative z-20 flex flex-1 flex-col justify-between p-4 sm:p-5">
         {/* Top row: white pill badge + capability pills */}
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-white/95 hover:bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-900 shadow-sm shadow-black/10 transition-colors">
-            <span className={cn("size-1.5 rounded-full shrink-0", typeMeta.dotClass)} aria-hidden="true" />
-            <span>{typeMeta.label}</span>
-          </span>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-white/95 hover:bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-900 shadow-sm shadow-black/10 transition-colors">
+              {reorderable && !isDragging && !isOverlay && (
+                <GripVertical className="h-3 w-3 text-slate-400 opacity-70 group-hover:opacity-100 -ml-0.5 shrink-0" />
+              )}
+              <span className={cn("size-1.5 rounded-full shrink-0", typeMeta.dotClass)} aria-hidden="true" />
+              <span>{typeMeta.label}</span>
+            </span>
+            {(isDragging || isOverlay) && (
+              <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-bold text-slate-950 shadow-sm tabular-nums">
+                <GripVertical className="h-2.5 w-2.5" />
+                <span>#{(orderIndex ?? 0) + 1}</span>
+              </span>
+            )}
+          </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
             <AnimatePresence mode="wait" initial={false}>
