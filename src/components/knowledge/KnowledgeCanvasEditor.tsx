@@ -132,7 +132,7 @@ export function KnowledgeCanvasEditor({
 }: KnowledgeCanvasEditorProps) {
   const [title, setTitle] = useState(initialItem.title)
   const [summary, setSummary] = useState(initialItem.summary)
-  const [category, setCategory] = useState(initialItem.category || KNOWLEDGE_CATEGORIES[2])
+  const [category, setCategory] = useState(initialItem.category || KNOWLEDGE_CATEGORIES[0])
   const [tags, setTags] = useState<string[]>(initialItem.tags || [])
   const [tagInput, setTagInput] = useState("")
   const [visibility, setVisibility] = useState<KnowledgeVisibility>(initialItem.visibility)

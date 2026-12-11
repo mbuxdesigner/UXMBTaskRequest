@@ -78,10 +78,9 @@ const SEED_COVER_BY_ID: Record<string, string> = {
   "kb-art-design-system-tokens": EDITORIAL_COVERS[4],
 }
 
-export function getDefaultKnowledgeCover(
-  item: Pick<KnowledgeItemMeta, "id" | "type" | "category" | "coverUrl">,
+export function getFallbackKnowledgeCover(
+  item: Pick<KnowledgeItemMeta, "id" | "type" | "category">,
 ): string {
-  if (item.coverUrl && item.coverUrl.trim()) return normalizeDriveImageUrl(item.coverUrl)
   if (SEED_COVER_BY_ID[item.id]) return SEED_COVER_BY_ID[item.id]
   let hash = 0
   const seed = `${item.id}:${item.type}:${item.category}`
@@ -89,6 +88,13 @@ export function getDefaultKnowledgeCover(
     hash = (hash * 31 + seed.charCodeAt(i)) >>> 0
   }
   return EDITORIAL_COVERS[hash % EDITORIAL_COVERS.length]
+}
+
+export function getDefaultKnowledgeCover(
+  item: Pick<KnowledgeItemMeta, "id" | "type" | "category" | "coverUrl">,
+): string {
+  if (item.coverUrl && item.coverUrl.trim()) return normalizeDriveImageUrl(item.coverUrl)
+  return getFallbackKnowledgeCover(item)
 }
 
 function resolveSeedTitle(artifactId: string, fallbackName: string): string {
@@ -151,7 +157,7 @@ function getSeedKnowledgeItems(): KnowledgeItem[] {
     type: "canvas",
     title: "Product Discovery Map — Luồng sản phẩm MBBank",
     summary: "Bảng whiteboard mẫu gồm Goals, User Flow, UI Screen Notes, Open Questions và Decisions.",
-    category: "Sản phẩm / Squad",
+    category: "Quy trình & Chuẩn",
     tags: ["Canvas", "User Flow", "Discovery"],
     coverUrl: SEED_COVER_BY_ID["kb-canvas-product-discovery"],
     status: "published",
@@ -211,9 +217,44 @@ function unmarkKnowledgeDeleted(id: string): void {
   } catch {}
 }
 
+function normalizeSeedRecord<T extends KnowledgeItemMeta>(
+  record: T,
+  seedById?: Map<string, KnowledgeItem>,
+): T {
+  const seed = seedById
+    ? seedById.get(record.id)
+    : getSeedKnowledgeItems().find((s) => s.id === record.id)
+  if (!seed) return record
+
+  if (seed.dashboardKey || record.dashboardKey) {
+    return {
+      ...record,
+      title: seed.title,
+      summary: seed.summary,
+      category: seed.category,
+      dashboardKey: seed.dashboardKey,
+      coverUrl: record.coverUrl || seed.coverUrl,
+      isSeed: true,
+    }
+  }
+
+  if (record.isSeed) {
+    const resolvedCover = record.coverUrl || SEED_COVER_BY_ID[record.id]
+    return {
+      ...record,
+      title: record.driveFileId && record.title ? record.title : seed.title,
+      ...(resolvedCover ? { coverUrl: resolvedCover } : {}),
+    }
+  }
+
+  return record
+}
+
 export function getCachedKnowledgeIndex(session?: UserSession | null): KnowledgeItemMeta[] {
   const deleted = getDeletedKnowledgeIds()
   const seeds = getSeedKnowledgeItems()
+  const seedById = new Map<string, KnowledgeItem>()
+  seeds.forEach((s) => seedById.set(s.id, s))
   let indexList: KnowledgeItemMeta[] = []
 
   try {
@@ -227,17 +268,8 @@ export function getCachedKnowledgeIndex(session?: UserSession | null): Knowledge
   } catch {}
 
   const map = new Map<string, KnowledgeItemMeta>()
-  const seedTitleByKbId = new Map<string, string>()
-  seeds.forEach((s) => seedTitleByKbId.set(s.id, s.title))
-
   indexList.forEach((m) => {
-    const upgradedTitle = m.isSeed ? seedTitleByKbId.get(m.id) : undefined
-    const upgradedCover = m.isSeed && !m.coverUrl ? SEED_COVER_BY_ID[m.id] : m.coverUrl
-    map.set(m.id, {
-      ...m,
-      ...(upgradedTitle ? { title: upgradedTitle } : {}),
-      ...(upgradedCover ? { coverUrl: upgradedCover } : {}),
-    })
+    map.set(m.id, normalizeSeedRecord(m, seedById))
   })
 
   seeds.forEach((seed) => {
@@ -272,10 +304,7 @@ export function getCachedKnowledgeItem(id: string): KnowledgeItem | null {
     if (raw) {
       const parsed = JSON.parse(raw) as KnowledgeItem
       if (parsed && parsed.id) {
-        if (parsed.isSeed && seed) {
-          return { ...parsed, title: seed.title }
-        }
-        return parsed
+        return normalizeSeedRecord(parsed)
       }
     }
   } catch {}
@@ -406,12 +435,15 @@ export async function fetchKnowledgeIndexFromCloud(session?: UserSession | null)
       const cloudItems: KnowledgeItemMeta[] = data.items.filter(
         (m: KnowledgeItemMeta) => m && m.id && !deleted.has(m.id),
       )
-      const seedMetas = getSeedKnowledgeItems().map(toMeta)
+      const seeds = getSeedKnowledgeItems()
+      const seedById = new Map<string, KnowledgeItem>()
+      seeds.forEach((s) => seedById.set(s.id, s))
+      const seedMetas = seeds.map(toMeta)
       const map = new Map<string, KnowledgeItemMeta>()
       seedMetas.forEach((s) => {
         if (!deleted.has(s.id)) map.set(s.id, s)
       })
-      cloudItems.forEach((c) => map.set(c.id, c))
+      cloudItems.forEach((c) => map.set(c.id, normalizeSeedRecord(c, seedById)))
 
       const merged = applyPendingMutationsToList(
         Array.from(map.values()).sort((a, b) =>
@@ -433,7 +465,7 @@ export async function fetchKnowledgeItemFromCloud(id: string): Promise<Knowledge
   try {
     const data = await postKnowledgeAction({ action: "get_knowledge_item", id })
     if (data?.status === "success" && data.item) {
-      const item = data.item as KnowledgeItem
+      const item = normalizeSeedRecord(data.item as KnowledgeItem)
       saveLocalKnowledgeItem(item)
       return item
     }
@@ -712,7 +744,7 @@ export async function toggleKnowledgeItemPin(
     }
 
     if (data?.status === "success" && data.item) {
-      const cloudItem = data.item as KnowledgeItem
+      const cloudItem = normalizeSeedRecord(data.item as KnowledgeItem)
       saveLocalKnowledgeItem(cloudItem)
       return { success: true, item: cloudItem, message: data.message }
     }
@@ -734,6 +766,39 @@ export async function toggleKnowledgeItemPin(
     success: true,
     item: (cachedFull ? { ...cachedFull, ...nextPatch } : { ...optimisticMeta, comments: [] }) as KnowledgeItem,
   }
+}
+
+const drivePreviewInFlight = new Map<string, Promise<string | null>>()
+
+export async function fetchDriveImagePreviewDataUrl(fileId: string): Promise<string | null> {
+  const cleanId = String(fileId || "").trim()
+  if (!cleanId) return null
+  const existing = drivePreviewInFlight.get(cleanId)
+  if (existing) return existing
+
+  const promise = (async () => {
+    try {
+      const data = await postKnowledgeAction({
+        action: "get_drive_image_preview",
+        file_id: cleanId,
+      })
+      if (
+        data?.status === "success" &&
+        typeof data.data_url === "string" &&
+        data.data_url.startsWith("data:image/")
+      ) {
+        return data.data_url
+      }
+      return null
+    } catch {
+      return null
+    } finally {
+      drivePreviewInFlight.delete(cleanId)
+    }
+  })()
+
+  drivePreviewInFlight.set(cleanId, promise)
+  return promise
 }
 
 export async function reorderPinnedKnowledgeItems(

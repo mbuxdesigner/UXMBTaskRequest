@@ -789,6 +789,9 @@ function doPost(e) {
     if (action === "reorder_pinned_knowledge") {
       return handleReorderPinnedKnowledge(data);
     }
+    if (action === "get_drive_image_preview") {
+      return handleGetDriveImagePreview(data);
+    }
 
     return createJsonResponse({
       status: "error",
@@ -4739,6 +4742,35 @@ function initDriveFolderStructure() {
 /**
  * Tải file đính kèm lên Google Drive (Theo thư mục đã quy hoạch)
  */
+function ensureDriveFileViewable_(fileOrFolder) {
+  if (!fileOrFolder) return;
+  try {
+    fileOrFolder.setSharing(
+      DriveApp.Access.DOMAIN_WITH_LINK,
+      DriveApp.Permission.VIEW,
+    );
+  } catch (e1) {
+    try {
+      fileOrFolder.setSharing(
+        DriveApp.Access.ANYONE_WITH_LINK,
+        DriveApp.Permission.VIEW,
+      );
+    } catch (e2) {}
+  }
+}
+
+function extractDriveFileIdServer_(url) {
+  const s = String(url || "").trim();
+  if (!s) return "";
+  const pathMatch = s.match(/\/file\/d\/([^/?#]+)/i);
+  if (pathMatch && pathMatch[1]) return pathMatch[1];
+  const lh3Match = s.match(/lh3\.googleusercontent\.com\/d\/([^/?#=]+)/i);
+  if (lh3Match && lh3Match[1]) return lh3Match[1];
+  const idMatch = s.match(/[?&]id=([^&#]+)/i);
+  if (idMatch && idMatch[1]) return decodeURIComponent(idMatch[1]);
+  return "";
+}
+
 function handleUploadFile(data) {
   try {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -4878,6 +4910,9 @@ function handleUploadFile(data) {
       folderName === "06_Knowledge"
         ? getKnowledgeHubFolders_().mediaFolder
         : getTargetDriveFolder(folderName);
+    if (folderName === "06_Knowledge") {
+      ensureDriveFileViewable_(folder);
+    }
 
     // Giải mã Base64
     const decoded = Utilities.base64Decode(base64Data);
@@ -4885,19 +4920,7 @@ function handleUploadFile(data) {
     const file = folder.createFile(blob);
 
     // Ưu tiên quyền xem nội bộ domain MB; fallback ANYONE_WITH_LINK nếu tài khoản Drive cá nhân không hỗ trợ DOMAIN_WITH_LINK.
-    try {
-      file.setSharing(
-        DriveApp.Access.DOMAIN_WITH_LINK,
-        DriveApp.Permission.VIEW,
-      );
-    } catch (e1) {
-      try {
-        file.setSharing(
-          DriveApp.Access.ANYONE_WITH_LINK,
-          DriveApp.Permission.VIEW,
-        );
-      } catch (e2) {}
-    }
+    ensureDriveFileViewable_(file);
 
     const fileId = file.getId();
     const previewUrl = "https://drive.google.com/file/d/" + fileId + "/view";
@@ -7060,6 +7083,14 @@ function handleSaveKnowledgeItem(data) {
       delete toSave.pinnedAt;
       delete toSave.pinnedOrder;
     }
+    if (toSave.coverUrl) {
+      const coverFileId = extractDriveFileIdServer_(toSave.coverUrl);
+      if (coverFileId) {
+        try {
+          ensureDriveFileViewable_(DriveApp.getFileById(coverFileId));
+        } catch (ce) {}
+      }
+    }
     if (existing && Array.isArray(existing.comments) && !Array.isArray(incoming.comments)) {
       toSave.comments = existing.comments;
     }
@@ -7331,4 +7362,51 @@ function handleReorderPinnedKnowledge(data) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function handleGetDriveImagePreview(data) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const user = findUserBySessionToken(ss, String((data && data.session_token) || "").trim());
+  if (!user) {
+    return createJsonResponse({ status: "unauthorized", message: "Phiên đăng nhập không hợp lệ hoặc đã hết hạn." });
+  }
+  const fileId =
+    String((data && data.file_id) || "").trim() ||
+    extractDriveFileIdServer_(data && data.url);
+  if (!fileId) {
+    return createJsonResponse({ status: "error", message: "Thiếu file_id." });
+  }
+  try {
+    const thumbRes = UrlFetchApp.fetch(
+      "https://drive.google.com/thumbnail?id=" + encodeURIComponent(fileId) + "&sz=w64",
+      {
+        headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() },
+        muteHttpExceptions: true,
+      },
+    );
+    if (thumbRes.getResponseCode() === 200) {
+      const blob = thumbRes.getBlob();
+      const ct = String(blob.getContentType() || "").toLowerCase();
+      if (ct.indexOf("image/") === 0) {
+        return createJsonResponse({
+          status: "success",
+          data_url: "data:" + ct + ";base64," + Utilities.base64Encode(blob.getBytes()),
+        });
+      }
+    }
+  } catch (err) {}
+
+  try {
+    const file = DriveApp.getFileById(fileId);
+    const blob = file.getBlob();
+    const ct = String(blob.getContentType() || "").toLowerCase();
+    if (ct.indexOf("image/") === 0 && file.getSize() <= 512 * 1024) {
+      return createJsonResponse({
+        status: "success",
+        data_url: "data:" + ct + ";base64," + Utilities.base64Encode(blob.getBytes()),
+      });
+    }
+  } catch (err2) {}
+
+  return createJsonResponse({ status: "error", message: "Không thể lấy preview ảnh Drive." });
 }

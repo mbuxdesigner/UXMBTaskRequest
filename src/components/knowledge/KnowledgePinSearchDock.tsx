@@ -2,10 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react"
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion"
 import {
   BarChart3,
-  Boxes,
   Check,
   ClipboardCheck,
-  Compass,
   FolderOpen,
   Layers,
   Rocket,
@@ -86,18 +84,6 @@ const CATEGORY_VISUAL_META: Record<
     chipClass: "bg-[#f3e8ff] text-[#6d28d9]",
     icon: Layers,
   },
-  "Sản phẩm / Squad": {
-    bandClass: "bg-gradient-to-b from-[#38bdf8] to-[#0284c7]",
-    iconClass: "text-[#0284c7]",
-    chipClass: "bg-[#e0f2fe] text-[#0369a1]",
-    icon: Boxes,
-  },
-  "UX Research": {
-    bandClass: "bg-gradient-to-b from-[#fb7185] to-[#e11d48]",
-    iconClass: "text-[#e11d48]",
-    chipClass: "bg-[#ffe4e6] text-[#be123c]",
-    icon: Compass,
-  },
   "Báo cáo": {
     bandClass: "bg-gradient-to-b from-[#34d399] to-[#059669]",
     iconClass: "text-[#059669]",
@@ -118,9 +104,9 @@ const CATEGORY_VISUAL_META: Record<
   },
 }
 
-const FAN_CENTER_PCT = [8, 22, 36, 50, 64, 78, 92]
-const FAN_TILTS = [-7.5, -5, -2.5, 0, 2.5, 5, 7.5]
-const FAN_RISES = [0, 5, 9, 11, 9, 5, 0]
+const FAN_CENTER_PCT = [12, 31, 50, 69, 88]
+const FAN_TILTS = [-6.5, -3.25, 0, 3.25, 6.5]
+const FAN_RISES = [4, 12, 16, 12, 4]
 
 const TYPE_CHIP_META: Record<KnowledgeType, { label: string; chipClass: string }> = {
   doc: { label: "Tài liệu", chipClass: "bg-[#e7edff] text-[#3d5fc9]" },
@@ -340,11 +326,11 @@ export function KnowledgePinSearchDock({
                         setFanOpen(false)
                       }}
                       className={cn(
-                        "inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-white px-2.5 py-2 text-[11.5px] font-semibold text-[#141414] shadow-[0_2px_8px_rgba(0,0,0,0.08),inset_0_0_0_1px_rgba(0,0,0,0.07)] cursor-pointer",
+                        "inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-white px-3.5 py-2.5 text-[12.5px] font-semibold text-[#141414] shadow-[0_2px_8px_rgba(0,0,0,0.08),inset_0_0_0_1px_rgba(0,0,0,0.07)] cursor-pointer",
                         card.isActive && "ring-2 ring-[#141414]",
                       )}
                     >
-                      <Icon className={cn("h-3.5 w-3.5", card.iconClass)} />
+                      <Icon className={cn("h-4 w-4", card.iconClass)} />
                       <span>{card.label}</span>
                       {card.isActive && <Check className="h-3 w-3 text-[#141414]" />}
                     </button>
@@ -357,8 +343,8 @@ export function KnowledgePinSearchDock({
           {/* Desktop Fanned Category Cards behind the Search Bar */}
           <div
             aria-hidden={!fanOpen}
-            style={{ clipPath: "inset(-64px -40px 0px -40px)" }}
-            className="hidden sm:block pointer-events-none absolute inset-x-0 bottom-[26px] z-10 h-[120px]"
+            style={{ clipPath: "inset(-88px -56px 0px -56px)" }}
+            className="hidden sm:block pointer-events-none absolute inset-x-0 bottom-[34px] z-10 h-[160px]"
           >
             <AnimatePresence>
               {fanOpen &&
@@ -370,10 +356,10 @@ export function KnowledgePinSearchDock({
                   const lean = neighborHovered ? Math.sign(i - hoveredIdx!) : 0
 
                   const targetX = neighborHovered
-                    ? lean * (dist === 1 ? 18 : dist === 2 ? 10 : 4)
+                    ? lean * (dist === 1 ? 24 : dist === 2 ? 12 : 6)
                     : 0
                   const targetY = isHovered
-                    ? -card.rise - 18
+                    ? -card.rise - 20
                     : neighborHovered
                       ? -card.rise + (dist === 1 ? -4 : 0)
                       : -card.rise
@@ -420,26 +406,26 @@ export function KnowledgePinSearchDock({
                         delay: isHovered || neighborHovered ? 0 : 0.03 + i * 0.035,
                       }}
                       style={{
-                        left: `calc(${card.centerPct}% - 48px)`,
+                        left: `calc(${card.centerPct}% - 64px)`,
                       }}
                       className={cn(
-                        "pointer-events-auto absolute bottom-0 flex h-[96px] w-[96px] flex-col items-center justify-between overflow-hidden rounded-[13px] bg-gradient-to-b from-white via-white to-[#f4f4f5] pb-3 pt-0 text-center cursor-pointer select-none",
+                        "pointer-events-auto absolute bottom-0 flex h-[128px] w-[128px] flex-col items-center justify-between overflow-hidden rounded-[16px] bg-gradient-to-b from-white via-white to-[#f4f4f5] pb-3.5 pt-0 text-center cursor-pointer select-none",
                         isHovered
                           ? "shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_16px_-10px_rgba(0,0,0,0.16),inset_0_0_0_1px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.95)]"
                           : "shadow-[0_1px_2px_rgba(0,0,0,0.04),inset_0_0_0_1px_rgba(0,0,0,0.06),inset_0_1px_0_rgba(255,255,255,0.9)]",
                       )}
                     >
-                      <div className={cn("h-3 w-full shrink-0", card.bandClass)} />
-                      <div className="flex flex-1 flex-col items-center justify-center gap-1 px-1.5">
-                        <div className="relative flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100/80">
-                          <Icon className={cn("h-4 w-4", card.iconClass)} />
+                      <div className={cn("h-3.5 w-full shrink-0", card.bandClass)} />
+                      <div className="flex flex-1 flex-col items-center justify-center gap-2 px-2">
+                        <div className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100/80">
+                          <Icon className={cn("h-5 w-5", card.iconClass)} />
                           {card.isActive && (
-                            <span className="absolute -top-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#141414] text-white">
+                            <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#141414] text-white">
                               <Check className="h-2.5 w-2.5 stroke-[3]" />
                             </span>
                           )}
                         </div>
-                        <span className="text-[10.5px] font-semibold leading-[1.2] tracking-[-0.01em] text-[#141414] line-clamp-2 max-w-full">
+                        <span className="text-[12.5px] font-semibold leading-[1.25] tracking-[-0.01em] text-[#141414] line-clamp-2 max-w-full">
                           {card.label}
                         </span>
                       </div>

@@ -2,6 +2,8 @@ import React, { useEffect, useState } from "react"
 import { motion, AnimatePresence } from "framer-motion"
 import { Bot, GripVertical, MessageSquare, Pin, Shield, Users } from "lucide-react"
 import { UserAvatar } from "@/components/common/UserAvatar"
+import { extractGoogleDriveFileId, getDriveImageCandidates } from "@/lib/driveImageUrl"
+import { fetchDriveImagePreviewDataUrl, getFallbackKnowledgeCover } from "@/services/knowledgeService"
 import { KnowledgeImage } from "./KnowledgeImage"
 import { springs, staggerItemVariants } from "@/lib/motion"
 import { cn } from "@/lib/utils"
@@ -22,6 +24,59 @@ export const TYPE_LABEL_AND_DOT: Record<KnowledgeType, { label: string; dotClass
 }
 
 export const coverTintCache = new Map<string, RgbTuple>()
+const COVER_TINT_STORAGE_KEY = "ux_mb_cover_tint_cache_v1"
+
+export function isValidRgbTuple(value: unknown): value is RgbTuple {
+  return (
+    Array.isArray(value) &&
+    value.length === 3 &&
+    value.every((n) => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 255)
+  )
+}
+
+function getTintCacheKey(url: string): string {
+  const trimmed = String(url || "").trim()
+  if (!trimmed) return ""
+  const fileId = extractGoogleDriveFileId(trimmed)
+  return fileId ? `drive:${fileId}` : trimmed
+}
+
+export function getCachedCoverTint(url: string): RgbTuple | undefined {
+  const key = getTintCacheKey(url)
+  if (!key) return undefined
+  const mem = coverTintCache.get(key) ?? coverTintCache.get(url)
+  if (mem) return mem
+  if (typeof window === "undefined") return undefined
+  try {
+    const raw = window.localStorage.getItem(COVER_TINT_STORAGE_KEY)
+    if (!raw) return undefined
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    const found = parsed[key] ?? parsed[url]
+    if (isValidRgbTuple(found)) {
+      coverTintCache.set(key, found)
+      return found
+    }
+  } catch {}
+  return undefined
+}
+
+export function setCachedCoverTint(url: string, rgb: RgbTuple): void {
+  const key = getTintCacheKey(url)
+  if (!key || !isValidRgbTuple(rgb)) return
+  coverTintCache.set(key, rgb)
+  if (url) coverTintCache.set(url, rgb)
+  if (typeof window === "undefined") return
+  try {
+    const raw = window.localStorage.getItem(COVER_TINT_STORAGE_KEY)
+    const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {}
+    parsed[key] = rgb
+    const keys = Object.keys(parsed)
+    if (keys.length > 150) {
+      delete parsed[keys[0]]
+    }
+    window.localStorage.setItem(COVER_TINT_STORAGE_KEY, JSON.stringify(parsed))
+  } catch {}
+}
 
 function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
   const rn = r / 255
@@ -71,73 +126,94 @@ function tuneExtractedTint(r: number, g: number, b: number): RgbTuple {
   return hslToRgb(h, tunedS, tunedL)
 }
 
-export function extractCoverTintRgb(url: string, fallback: RgbTuple): Promise<RgbTuple> {
-  const cached = coverTintCache.get(url)
-  if (cached) return Promise.resolve(cached)
-  if (typeof window === "undefined" || typeof document === "undefined") {
-    return Promise.resolve(fallback)
-  }
+function sampleImageToTint(img: HTMLImageElement): RgbTuple | null {
+  try {
+    const size = 24
+    const canvas = document.createElement("canvas")
+    canvas.width = size
+    canvas.height = size
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })
+    if (!ctx) return null
+    ctx.drawImage(img, 0, 0, size, size)
+    const data = ctx.getImageData(0, 0, size, size).data
 
-  return new Promise((resolve) => {
-    const img = new Image()
-    img.crossOrigin = "anonymous"
-    img.referrerPolicy = "no-referrer"
-    img.onload = () => {
-      try {
-        const size = 24
-        const canvas = document.createElement("canvas")
-        canvas.width = size
-        canvas.height = size
-        const ctx = canvas.getContext("2d", { willReadFrequently: true })
-        if (!ctx) {
-          resolve(fallback)
-          return
-        }
-        ctx.drawImage(img, 0, 0, size, size)
-        const data = ctx.getImageData(0, 0, size, size).data
+    let rSum = 0
+    let gSum = 0
+    let bSum = 0
+    let totalWeight = 0
 
-        let rSum = 0
-        let gSum = 0
-        let bSum = 0
-        let totalWeight = 0
-
-        for (let y = 10; y < size; y += 1) {
-          for (let x = 0; x < size; x += 1) {
-            const idx = (y * size + x) * 4
-            const alpha = data[idx + 3]
-            if (alpha < 128) continue
-            const pr = data[idx]
-            const pg = data[idx + 1]
-            const pb = data[idx + 2]
-            const [, sat, lum] = rgbToHsl(pr, pg, pb)
-            const lumWeight = lum > 0.08 && lum < 0.92 ? 1 : 0.2
-            const weight = (0.35 + sat * 2.2) * lumWeight
-            rSum += pr * weight
-            gSum += pg * weight
-            bSum += pb * weight
-            totalWeight += weight
-          }
-        }
-
-        if (totalWeight <= 0) {
-          resolve(fallback)
-          return
-        }
-
-        const tuned = tuneExtractedTint(
-          rSum / totalWeight,
-          gSum / totalWeight,
-          bSum / totalWeight,
-        )
-        coverTintCache.set(url, tuned)
-        resolve(tuned)
-      } catch {
-        resolve(fallback)
+    for (let y = 0; y < size; y += 1) {
+      const regionWeight = y >= 10 ? 1.35 : 0.85
+      for (let x = 0; x < size; x += 1) {
+        const idx = (y * size + x) * 4
+        const alpha = data[idx + 3]
+        if (alpha < 128) continue
+        const pr = data[idx]
+        const pg = data[idx + 1]
+        const pb = data[idx + 2]
+        const [, sat, lum] = rgbToHsl(pr, pg, pb)
+        const lumWeight = lum > 0.08 && lum < 0.92 ? 1 : 0.2
+        const weight = (0.2 + sat * 3.2) * lumWeight * regionWeight
+        rSum += pr * weight
+        gSum += pg * weight
+        bSum += pb * weight
+        totalWeight += weight
       }
     }
-    img.onerror = () => resolve(fallback)
-    img.src = url
+
+    if (totalWeight <= 0) return null
+    return tuneExtractedTint(
+      rSum / totalWeight,
+      gSum / totalWeight,
+      bSum / totalWeight,
+    )
+  } catch {
+    return null
+  }
+}
+
+function loadImageAndSample(src: string, useCors: boolean): Promise<RgbTuple | null> {
+  return new Promise((resolve) => {
+    const img = new Image()
+    if (useCors) {
+      img.crossOrigin = "anonymous"
+      img.referrerPolicy = "no-referrer"
+    }
+    img.onload = () => resolve(sampleImageToTint(img))
+    img.onerror = () => resolve(null)
+    img.src = src
   })
+}
+
+export async function extractCoverTintRgb(url: string, fallback: RgbTuple): Promise<RgbTuple> {
+  const cached = getCachedCoverTint(url)
+  if (cached) return cached
+  if (typeof window === "undefined" || typeof document === "undefined") {
+    return fallback
+  }
+
+  const candidates = getDriveImageCandidates(url, "w160")
+  for (const candidate of candidates) {
+    const sampled = await loadImageAndSample(candidate, !/^(data:|blob:)/i.test(candidate))
+    if (sampled) {
+      setCachedCoverTint(url, sampled)
+      return sampled
+    }
+  }
+
+  const fileId = extractGoogleDriveFileId(url)
+  if (fileId) {
+    const dataUrl = await fetchDriveImagePreviewDataUrl(fileId)
+    if (dataUrl) {
+      const sampled = await loadImageAndSample(dataUrl, false)
+      if (sampled) {
+        setCachedCoverTint(url, sampled)
+        return sampled
+      }
+    }
+  }
+
+  return fallback
 }
 
 export interface KnowledgeEditorialCardProps {
@@ -170,13 +246,20 @@ export function KnowledgeEditorialCard({
   cardRef,
 }: KnowledgeEditorialCardProps) {
   const fallbackRgb = DEFAULT_TINT_BY_TYPE[item.type]
+  const persistedRgb = isValidRgbTuple(item.coverTintRgb) ? item.coverTintRgb : undefined
   const [tintRgb, setTintRgb] = useState<RgbTuple>(
-    () => coverTintCache.get(coverSrc) ?? fallbackRgb,
+    () => persistedRgb ?? getCachedCoverTint(coverSrc) ?? fallbackRgb,
   )
 
   useEffect(() => {
     let active = true
-    const cached = coverTintCache.get(coverSrc)
+    if (persistedRgb) {
+      setTintRgb(persistedRgb)
+      return () => {
+        active = false
+      }
+    }
+    const cached = getCachedCoverTint(coverSrc)
     if (cached) {
       setTintRgb(cached)
       return () => {
@@ -190,7 +273,7 @@ export function KnowledgeEditorialCard({
     return () => {
       active = false
     }
-  }, [coverSrc, fallbackRgb])
+  }, [coverSrc, fallbackRgb, persistedRgb])
 
   const [r, g, b] = tintRgb
   const typeMeta = TYPE_LABEL_AND_DOT[item.type]
@@ -222,6 +305,7 @@ export function KnowledgeEditorialCard({
       {/* Full-bleed background photo + smooth zoom on hover */}
       <KnowledgeImage
         src={coverSrc}
+        fallbackSrc={getFallbackKnowledgeCover(item)}
         alt={item.title}
         loading="lazy"
         draggable={false}

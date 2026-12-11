@@ -79,6 +79,7 @@ export function getDriveImageCandidates(
     return Array.from(
       new Set(
         [
+          `https://lh3.googleusercontent.com/d/${encodedId}`,
           `https://lh3.googleusercontent.com/d/${encodedId}=${encodedSize}`,
           `https://drive.google.com/thumbnail?id=${encodedId}&sz=${encodedSize}`,
           `https://drive.google.com/uc?export=view&id=${encodedId}`,

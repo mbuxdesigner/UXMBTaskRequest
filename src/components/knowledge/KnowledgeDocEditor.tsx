@@ -31,6 +31,13 @@ import {
 import { uploadFileToDrive } from "@/services/googleSheetService"
 import { KnowledgeDocRenderer } from "./KnowledgeDocRenderer"
 import { KnowledgeImage } from "./KnowledgeImage"
+import {
+  DEFAULT_TINT_BY_TYPE,
+  extractCoverTintRgb,
+  isValidRgbTuple,
+  setCachedCoverTint,
+  type RgbTuple,
+} from "./KnowledgeEditorialCard"
 import { NotionBlockEditor } from "./NotionBlockEditor"
 import { KnowledgeVisibilityControl } from "./KnowledgeVisibilityControl"
 import {
@@ -110,6 +117,9 @@ export function KnowledgeDocEditor({
   const [tags, setTags] = useState<string[]>(initialItem.tags || [])
   const [tagInput, setTagInput] = useState("")
   const [coverUrl, setCoverUrl] = useState(initialItem.coverUrl || "")
+  const [coverTintRgb, setCoverTintRgb] = useState<RgbTuple | undefined>(() =>
+    isValidRgbTuple(initialItem.coverTintRgb) ? initialItem.coverTintRgb : undefined,
+  )
   const [content, setContent] = useState(initialItem.content || "")
   const [visibility, setVisibility] = useState<KnowledgeVisibility>(initialItem.visibility)
   const [allowedRoles, setAllowedRoles] = useState<UserRole[]>(initialItem.allowedRoles || [])
@@ -309,9 +319,16 @@ export function KnowledgeDocEditor({
     localCoverPreviewRef.current = previewUrl
     setLocalCoverPreview(previewUrl)
     setUploadingCover(true)
-    const url = await uploadDriveImage(file)
+    const [extractedTint, url] = await Promise.all([
+      extractCoverTintRgb(previewUrl, DEFAULT_TINT_BY_TYPE.doc),
+      uploadDriveImage(file),
+    ])
+    setCoverTintRgb(extractedTint)
     setUploadingCover(false)
-    if (url) setCoverUrl(url)
+    if (url) {
+      setCachedCoverTint(url, extractedTint)
+      setCoverUrl(url)
+    }
   }
 
   const handleAddTag = () => {
@@ -339,6 +356,7 @@ export function KnowledgeDocEditor({
         category,
         tags,
         coverUrl: coverUrl.trim() || undefined,
+        coverTintRgb: coverUrl.trim() ? coverTintRgb : undefined,
         content,
         status: targetStatus,
         visibility,
@@ -575,6 +593,7 @@ export function KnowledgeDocEditor({
                       type="button"
                       onClick={() => {
                         setCoverUrl("")
+                        setCoverTintRgb(undefined)
                         if (localCoverPreviewRef.current.startsWith("blob:")) {
                           URL.revokeObjectURL(localCoverPreviewRef.current)
                           localCoverPreviewRef.current = ""
@@ -924,7 +943,10 @@ export function KnowledgeDocEditor({
                 <input
                   type="text"
                   value={coverUrl}
-                  onChange={(e) => setCoverUrl(e.target.value)}
+                  onChange={(e) => {
+                    setCoverUrl(e.target.value)
+                    setCoverTintRgb(undefined)
+                  }}
                   placeholder="Dán link ảnh hoặc tải lên..."
                   className="h-8 flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 text-xs text-slate-700 focus:bg-white focus:border-slate-400 focus:outline-none"
                 />

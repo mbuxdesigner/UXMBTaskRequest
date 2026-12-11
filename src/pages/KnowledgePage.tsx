@@ -119,6 +119,8 @@ export default function KnowledgePage() {
   const createMenuRef = useRef<HTMLDivElement>(null)
   const pinSeqRef = useRef<Record<string, number>>({})
   const isEditingRef = useRef(isEditing)
+  const openRequestSeqRef = useRef(0)
+  const activeItemIdRef = useRef<string | null>(null)
   const pinnedCardRefs = useRef<Map<string, HTMLElement>>(new Map())
   const holdTimerRef = useRef<number | null>(null)
   const dragOriginOrderRef = useRef<string[]>([])
@@ -184,7 +186,17 @@ export default function KnowledgePage() {
     refreshIndex(false)
   }, [refreshIndex])
 
+  const closeActiveItem = useCallback(() => {
+    openRequestSeqRef.current += 1
+    activeItemIdRef.current = null
+    setActiveItem(null)
+    setIsEditing(false)
+    setHashItemId(null)
+  }, [])
+
   const openItemById = useCallback(async (id: string) => {
+    const reqSeq = ++openRequestSeqRef.current
+    activeItemIdRef.current = id
     const cached = getCachedKnowledgeItem(id)
     if (cached && canViewKnowledgeItem(getStoredSession(), cached)) {
       setActiveItem(cached)
@@ -192,14 +204,19 @@ export default function KnowledgePage() {
       setHashItemId(id)
     }
     const cloud = await fetchKnowledgeItemFromCloud(id)
+    if (openRequestSeqRef.current !== reqSeq || activeItemIdRef.current !== id) {
+      return
+    }
     if (cloud && canViewKnowledgeItem(getStoredSession(), cloud)) {
-      setActiveItem(cloud)
+      if (!isEditingRef.current) {
+        setActiveItem(cloud)
+      }
       setHashItemId(id)
     } else if (!cached) {
       toast.error("Không tìm thấy hoặc bạn không có quyền xem nội dung này")
-      setHashItemId(null)
+      closeActiveItem()
     }
-  }, [])
+  }, [closeActiveItem])
 
   useEffect(() => {
     const idFromHash = getHashItemId()
@@ -298,7 +315,7 @@ export default function KnowledgePage() {
       type,
       title: "",
       summary: "",
-      category: type === "doc" ? KNOWLEDGE_CATEGORIES[0] : KNOWLEDGE_CATEGORIES[2],
+      category: KNOWLEDGE_CATEGORIES[0],
       tags: [],
       status: "draft",
       visibility: "internal",
@@ -314,6 +331,8 @@ export default function KnowledgePage() {
       content: type === "doc" ? "" : undefined,
       comments: [],
     }
+    openRequestSeqRef.current += 1
+    activeItemIdRef.current = newItem.id
     setActiveItem(newItem)
     setIsEditing(true)
     setHashItemId(null)
@@ -322,6 +341,8 @@ export default function KnowledgePage() {
   const handleSaveItem = async (updated: KnowledgeItem) => {
     void saveKnowledgeItemToCloud(updated, {
       onOptimistic: (stamped) => {
+        openRequestSeqRef.current += 1
+        activeItemIdRef.current = stamped.id
         setActiveItem(stamped)
         setIsEditing(false)
         setHashItemId(stamped.id)
@@ -348,9 +369,7 @@ export default function KnowledgePage() {
     void deleteKnowledgeItemToCloud(item, {
       onOptimistic: () => {
         setDeleteTargetItem(null)
-        setActiveItem(null)
-        setIsEditing(false)
-        setHashItemId(null)
+        closeActiveItem()
         setItems(getCachedKnowledgeIndex(session))
         toast.success("Đã xóa bài viết", item.title)
       },
@@ -644,8 +663,7 @@ export default function KnowledgePage() {
                 initialItem={activeItem}
                 onCancel={() => {
                   if (!items.some((m) => m.id === activeItem.id)) {
-                    setActiveItem(null)
-                    setHashItemId(null)
+                    closeActiveItem()
                   } else {
                     setIsEditing(false)
                   }
@@ -660,8 +678,7 @@ export default function KnowledgePage() {
                 readOnly={false}
                 onCancel={() => {
                   if (!items.some((m) => m.id === activeItem.id)) {
-                    setActiveItem(null)
-                    setHashItemId(null)
+                    closeActiveItem()
                   } else {
                     setIsEditing(false)
                   }
@@ -681,19 +698,13 @@ export default function KnowledgePage() {
                 canPin={canPinKnowledgeItem(session, activeItem)}
                 formattedDate={formatRelativeDate(activeItem.updatedAt)}
                 formatDate={formatRelativeDate}
-                onBack={() => {
-                  setActiveItem(null)
-                  setIsEditing(false)
-                  setHashItemId(null)
-                }}
+                onBack={closeActiveItem}
                 onOpenRelated={(id) => {
                   void openItemById(id)
                   window.scrollTo({ top: 0, behavior: "smooth" })
                 }}
                 onSelectTag={(tag) => {
-                  setActiveItem(null)
-                  setIsEditing(false)
-                  setHashItemId(null)
+                  closeActiveItem()
                   setSearchQuery("")
                   setSelectedTypes([])
                   setSelectedScopes([])

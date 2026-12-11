@@ -149,23 +149,6 @@ const CATEGORY_KEYWORDS: Array<{
     defaultTags: ["quy-trinh", "handoff", "guideline"],
   },
   {
-    category: "UX Research",
-    keywords: [
-      "research",
-      "usability",
-      "phỏng vấn",
-      "khảo sát",
-      "user test",
-      "insight",
-      "persona",
-      "hành trình",
-      "journey",
-      "heatmap",
-      "a/b test",
-    ],
-    defaultTags: ["ux-research", "usability", "insight"],
-  },
-  {
     category: "Báo cáo",
     keywords: [
       "báo cáo",
@@ -180,22 +163,6 @@ const CATEGORY_KEYWORDS: Array<{
       "tỷ lệ",
     ],
     defaultTags: ["bao-cao", "kpi", "metrics"],
-  },
-  {
-    category: "Sản phẩm / Squad",
-    keywords: [
-      "squad",
-      "prd",
-      "feature",
-      "tính năng",
-      "release",
-      "sprint",
-      "product",
-      "app mb",
-      "biz mb",
-      "mbbank",
-    ],
-    defaultTags: ["product", "squad", "feature"],
   },
   {
     category: "Onboarding",

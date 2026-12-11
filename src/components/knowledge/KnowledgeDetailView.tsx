@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-react"
 import type { UserSession } from "@/services/otpAuthService"
-import { getDefaultKnowledgeCover } from "@/services/knowledgeService"
+import { getDefaultKnowledgeCover, getFallbackKnowledgeCover } from "@/services/knowledgeService"
 import type { KnowledgeItem, KnowledgeItemMeta } from "@/types/knowledge"
 import { getKnowledgeDashboardByKey } from "@/components/knowledge/dashboards/registry"
 import {
@@ -28,9 +28,10 @@ import { KnowledgeCanvasEditor } from "@/components/knowledge/KnowledgeCanvasEdi
 import { KnowledgeVisibilityControl } from "@/components/knowledge/KnowledgeVisibilityControl"
 import { KnowledgeCommentsSection } from "@/components/knowledge/KnowledgeCommentsSection"
 import {
-  coverTintCache,
   DEFAULT_TINT_BY_TYPE,
   extractCoverTintRgb,
+  getCachedCoverTint,
+  isValidRgbTuple,
   TYPE_LABEL_AND_DOT,
   type RgbTuple,
 } from "@/components/knowledge/KnowledgeEditorialCard"
@@ -101,8 +102,9 @@ export function KnowledgeDetailView({
   const [infoSheetOpen, setInfoSheetOpen] = useState(false)
   const coverSrc = getDefaultKnowledgeCover(item)
   const fallbackRgb = DEFAULT_TINT_BY_TYPE[item.type]
+  const persistedRgb = isValidRgbTuple(item.coverTintRgb) ? item.coverTintRgb : undefined
   const [tintRgb, setTintRgb] = useState<RgbTuple>(
-    () => coverTintCache.get(coverSrc) ?? fallbackRgb,
+    () => persistedRgb ?? getCachedCoverTint(coverSrc) ?? fallbackRgb,
   )
 
   useEffect(() => {
@@ -121,7 +123,13 @@ export function KnowledgeDetailView({
 
   useEffect(() => {
     let active = true
-    const cached = coverTintCache.get(coverSrc)
+    if (persistedRgb) {
+      setTintRgb(persistedRgb)
+      return () => {
+        active = false
+      }
+    }
+    const cached = getCachedCoverTint(coverSrc)
     if (cached) {
       setTintRgb(cached)
       return () => {
@@ -135,7 +143,7 @@ export function KnowledgeDetailView({
     return () => {
       active = false
     }
-  }, [coverSrc, fallbackRgb])
+  }, [coverSrc, fallbackRgb, persistedRgb])
 
   const relatedItems = useMemo(() => {
     const currentTags = new Set((item.tags || []).map((t) => t.toLowerCase()))
@@ -296,6 +304,7 @@ export function KnowledgeDetailView({
                       >
                         <KnowledgeImage
                           src={coverSrc}
+                          fallbackSrc={getFallbackKnowledgeCover(item)}
                           alt={item.title}
                           className="absolute inset-0 size-full object-cover"
                         />
@@ -561,6 +570,7 @@ export function KnowledgeDetailView({
               >
                 <KnowledgeImage
                   src={coverSrc}
+                  fallbackSrc={getFallbackKnowledgeCover(item)}
                   alt={item.title}
                   className="absolute inset-0 size-full object-cover"
                 />

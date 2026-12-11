@@ -7,8 +7,6 @@ export type KnowledgeVisibility = "internal" | "all" | "custom"
 export const KNOWLEDGE_CATEGORIES = [
   "Quy trình & Chuẩn",
   "Design System",
-  "Sản phẩm / Squad",
-  "UX Research",
   "Báo cáo",
   "Onboarding",
   "Khác",
@@ -99,6 +97,7 @@ export interface KnowledgeItemMeta {
   category: string
   tags: string[]
   coverUrl?: string
+  coverTintRgb?: [number, number, number]
   status: KnowledgeStatus
   visibility: KnowledgeVisibility
   allowedRoles?: UserRole[]

@@ -302,6 +302,7 @@ assert.equal(
 assert.deepEqual(
   getDriveImageCandidates("https://drive.google.com/file/d/abc123XYZ/view", "w1600", "blob:http://localhost/preview"),
   [
+    "https://lh3.googleusercontent.com/d/abc123XYZ",
     "https://lh3.googleusercontent.com/d/abc123XYZ=w1600",
     "https://drive.google.com/thumbnail?id=abc123XYZ&sz=w1600",
     "https://drive.google.com/uc?export=view&id=abc123XYZ",
@@ -313,6 +314,14 @@ assert.match(backendSource, /DriveApp\.Access\.DOMAIN_WITH_LINK[\s\S]*?DriveApp\
 assert.match(backendSource, /direct_url:/)
 const knowledgeImageSource = readFileSync(new URL("../src/components/knowledge/KnowledgeImage.tsx", import.meta.url), "utf8")
 assert.match(knowledgeImageSource, /referrerPolicy="no-referrer"/)
+assert.match(knowledgeImageSource, /if \(!activeSrc \|\| exhausted\) return null/)
+assert.match(backendSource, /function ensureDriveFileViewable_/)
+assert.match(backendSource, /function extractDriveFileIdServer_/)
+assert.match(backendSource, /action === "get_drive_image_preview"/)
+assert.match(backendSource, /function handleGetDriveImagePreview/)
+const cardSource = readFileSync(new URL("../src/components/knowledge/KnowledgeEditorialCard.tsx", import.meta.url), "utf8")
+assert.match(cardSource, /fetchDriveImagePreviewDataUrl/)
+assert.match(docEditorSource, /coverTintRgb/)
 console.log("✓ Drive image multi-candidate fallback & sharing fallback passed")
 
 // 10. Auto-detect & beautify engine (docBeautifier.ts)
@@ -385,3 +394,22 @@ assert.match(calloutsOnly.content, /> \[!NOTE\]/)
 assert.doesNotMatch(calloutsOnly.content, /^## 1\. Bối cảnh dự án/m)
 assert.equal(calloutsOnly.summary, "")
 console.log("✓ Doc beautifier auto-detect, transform & code-block preservation passed")
+
+// 11. Canonical seed/dashboard normalization & stale openItemById cancellation on Back
+assert.match(knowledgeServiceSource, /function normalizeSeedRecord/)
+assert.match(
+  knowledgeServiceSource,
+  /cloudItems\.forEach\(\(c\) => map\.set\(c\.id, normalizeSeedRecord\(c, seedById\)\)\)/,
+)
+assert.match(
+  knowledgeServiceSource,
+  /const item = normalizeSeedRecord\(data\.item as KnowledgeItem\)/,
+)
+assert.match(knowledgePageSource, /openRequestSeqRef/)
+assert.match(knowledgePageSource, /activeItemIdRef/)
+assert.match(
+  knowledgePageSource,
+  /if \(openRequestSeqRef\.current !== reqSeq \|\| activeItemIdRef\.current !== id\)/,
+)
+assert.match(knowledgePageSource, /onBack=\{closeActiveItem\}/)
+console.log("✓ Canonical seed normalization & stale openItemById Back cancellation passed")

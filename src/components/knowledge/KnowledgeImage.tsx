@@ -19,13 +19,15 @@ export function KnowledgeImage({
     [src, size, fallbackSrc],
   )
   const [candidateIndex, setCandidateIndex] = useState(0)
+  const [exhausted, setExhausted] = useState(false)
 
   useEffect(() => {
     setCandidateIndex(0)
+    setExhausted(false)
   }, [src, fallbackSrc])
 
   const activeSrc = candidates[candidateIndex]
-  if (!activeSrc) return null
+  if (!activeSrc || exhausted) return null
 
   return (
     <img
@@ -37,6 +39,7 @@ export function KnowledgeImage({
           setCandidateIndex((idx) => idx + 1)
           return
         }
+        setExhausted(true)
         onError?.(e)
       }}
     />
