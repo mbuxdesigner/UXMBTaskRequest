@@ -4,21 +4,21 @@ import { UserAvatar } from "@/components/common/UserAvatar"
 import { cn } from "@/lib/utils"
 import type { KnowledgeItemMeta, KnowledgeType } from "@/types/knowledge"
 
-type RgbTuple = [number, number, number]
+export type RgbTuple = [number, number, number]
 
-const DEFAULT_TINT_BY_TYPE: Record<KnowledgeType, RgbTuple> = {
+export const DEFAULT_TINT_BY_TYPE: Record<KnowledgeType, RgbTuple> = {
   doc: [24, 42, 74],
   canvas: [46, 30, 74],
   dashboard: [14, 52, 58],
 }
 
-const TYPE_LABEL_AND_DOT: Record<KnowledgeType, { label: string; dotClass: string }> = {
+export const TYPE_LABEL_AND_DOT: Record<KnowledgeType, { label: string; dotClass: string }> = {
   doc: { label: "Tài liệu", dotClass: "bg-blue-600" },
   canvas: { label: "Canvas Flow", dotClass: "bg-violet-600" },
   dashboard: { label: "Dashboard", dotClass: "bg-emerald-600" },
 }
 
-const coverTintCache = new Map<string, RgbTuple>()
+export const coverTintCache = new Map<string, RgbTuple>()
 
 function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
   const rn = r / 255
@@ -68,7 +68,7 @@ function tuneExtractedTint(r: number, g: number, b: number): RgbTuple {
   return hslToRgb(h, tunedS, tunedL)
 }
 
-function extractCoverTintRgb(url: string, fallback: RgbTuple): Promise<RgbTuple> {
+export function extractCoverTintRgb(url: string, fallback: RgbTuple): Promise<RgbTuple> {
   const cached = coverTintCache.get(url)
   if (cached) return Promise.resolve(cached)
   if (typeof window === "undefined" || typeof document === "undefined") {

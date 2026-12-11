@@ -1,0 +1,441 @@
+import React, { useEffect, useMemo, useState } from "react"
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bot,
+  Edit3,
+  Link2,
+  Shield,
+  Trash2,
+  Users,
+  X,
+} from "lucide-react"
+import type { UserSession } from "@/services/otpAuthService"
+import { getDefaultKnowledgeCover } from "@/services/knowledgeService"
+import type { KnowledgeItem, KnowledgeItemMeta } from "@/types/knowledge"
+import { getKnowledgeDashboardByKey } from "@/components/knowledge/dashboards/registry"
+import { KnowledgeDocRenderer } from "@/components/knowledge/KnowledgeDocRenderer"
+import { KnowledgeCanvasEditor } from "@/components/knowledge/KnowledgeCanvasEditor"
+import { KnowledgeVisibilityControl } from "@/components/knowledge/KnowledgeVisibilityControl"
+import { KnowledgeCommentsSection } from "@/components/knowledge/KnowledgeCommentsSection"
+import {
+  coverTintCache,
+  DEFAULT_TINT_BY_TYPE,
+  extractCoverTintRgb,
+  TYPE_LABEL_AND_DOT,
+  type RgbTuple,
+} from "@/components/knowledge/KnowledgeEditorialCard"
+import { UserAvatar } from "@/components/common/UserAvatar"
+import { Button } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
+
+export interface KnowledgeDetailViewProps {
+  item: KnowledgeItem
+  allVisibleItems: KnowledgeItemMeta[]
+  session: UserSession | null
+  canEdit: boolean
+  canDelete: boolean
+  canManageVis: boolean
+  formattedDate: string
+  formatDate: (iso: string) => string
+  onBack: () => void
+  onOpenRelated: (id: string) => void
+  onSelectTag: (tag: string) => void
+  onCopyLink: () => void
+  onEdit: () => void
+  onRequestDelete: () => void
+  onUpdateVisibility: (
+    visibility: KnowledgeItem["visibility"],
+    allowedRoles?: KnowledgeItem["allowedRoles"],
+  ) => Promise<void>
+  onAddComment: (content: string) => Promise<void>
+  onDeleteComment: (commentId: string) => Promise<void>
+  onToggleCommentsLock: (locked: boolean) => Promise<void>
+}
+
+function estimateReadMinutes(markdown?: string): number {
+  const words = String(markdown || "")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/[#*_`>\-|[\]()]/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length
+  return Math.max(1, Math.round(words / 200))
+}
+
+export function KnowledgeDetailView({
+  item,
+  allVisibleItems,
+  session,
+  canEdit,
+  canDelete,
+  canManageVis,
+  formattedDate,
+  formatDate,
+  onBack,
+  onOpenRelated,
+  onSelectTag,
+  onCopyLink,
+  onEdit,
+  onRequestDelete,
+  onUpdateVisibility,
+  onAddComment,
+  onDeleteComment,
+  onToggleCommentsLock,
+}: KnowledgeDetailViewProps) {
+  const [visibilityEditorOpen, setVisibilityEditorOpen] = useState(false)
+  const coverSrc = getDefaultKnowledgeCover(item)
+  const fallbackRgb = DEFAULT_TINT_BY_TYPE[item.type]
+  const [tintRgb, setTintRgb] = useState<RgbTuple>(
+    () => coverTintCache.get(coverSrc) ?? fallbackRgb,
+  )
+
+  useEffect(() => {
+    setVisibilityEditorOpen(false)
+  }, [item.id])
+
+  useEffect(() => {
+    let active = true
+    const cached = coverTintCache.get(coverSrc)
+    if (cached) {
+      setTintRgb(cached)
+      return () => {
+        active = false
+      }
+    }
+    setTintRgb(fallbackRgb)
+    extractCoverTintRgb(coverSrc, fallbackRgb).then((rgb) => {
+      if (active) setTintRgb(rgb)
+    })
+    return () => {
+      active = false
+    }
+  }, [coverSrc, fallbackRgb])
+
+  const relatedItems = useMemo(() => {
+    const currentTags = new Set((item.tags || []).map((t) => t.toLowerCase()))
+    return allVisibleItems
+      .filter((candidate) => candidate.id !== item.id)
+      .map((candidate) => {
+        let score = candidate.category === item.category ? 2 : 0
+        ;(candidate.tags || []).forEach((tag) => {
+          if (currentTags.has(tag.toLowerCase())) score += 1
+        })
+        return { candidate, score }
+      })
+      .sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score
+        return String(b.candidate.updatedAt).localeCompare(String(a.candidate.updatedAt))
+      })
+      .slice(0, 3)
+      .map((entry) => entry.candidate)
+  }, [allVisibleItems, item.category, item.id, item.tags])
+
+  const [r, g, b] = tintRgb
+  const typeMeta = TYPE_LABEL_AND_DOT[item.type]
+  const dashboardEntry = item.dashboardKey ? getKnowledgeDashboardByKey(item.dashboardKey) : undefined
+  const DashboardComponent = dashboardEntry?.component
+  const readMinutes = item.type === "doc" ? estimateReadMinutes(item.content) : null
+  const containerMaxWidth = item.type === "doc" ? "max-w-3xl" : "max-w-6xl"
+
+  return (
+    <div className={cn("mx-auto flex w-full flex-col gap-8 pb-10", containerMaxWidth)}>
+      {/* ─── HEADER: 16:9 COVER HERO + AUTHOR PILL + ACTIONS ─── */}
+      <header className="flex w-full min-w-0 flex-col gap-4">
+        <div
+          style={{ backgroundColor: `rgb(${r}, ${g}, ${b})` }}
+          className="relative aspect-[16/9] min-h-[19rem] sm:min-h-0 w-full overflow-hidden rounded-2xl border border-black/10 shadow-sm"
+        >
+          <img
+            src={coverSrc}
+            alt={item.title}
+            className="absolute inset-0 size-full object-cover"
+          />
+
+          {/* Progressive blur under gradient */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[62%] backdrop-blur-xl"
+            style={{
+              WebkitMaskImage:
+                "linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.45) 38%, black 75%)",
+              maskImage:
+                "linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.45) 38%, black 75%)",
+            }}
+          />
+
+          {/* Adaptive color gradient scrim */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background: `linear-gradient(180deg, rgba(${r},${g},${b},0.08) 0%, rgba(${r},${g},${b},0.34) 42%, rgba(${r},${g},${b},0.90) 100%)`,
+            }}
+          />
+
+          {/* Bottom Overlay Content */}
+          <div className="absolute inset-x-0 bottom-0 z-20 flex flex-col gap-3.5 p-5 sm:gap-4 sm:p-7 md:p-8">
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-white/85 underline-offset-4 transition-colors hover:text-white hover:underline cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>Knowledge</span>
+            </button>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-0.5 font-semibold text-slate-900 shadow-xs">
+                {item.category}
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/40 px-2.5 py-0.5 font-medium text-white/95 backdrop-blur-md">
+                <span className={cn("size-1.5 rounded-full shrink-0", typeMeta.dotClass)} aria-hidden="true" />
+                <span>{typeMeta.label}</span>
+              </span>
+              {item.status === "draft" && (
+                <span className="rounded-full bg-amber-400/95 px-2.5 py-0.5 font-semibold text-slate-950 shadow-xs">
+                  Bản nháp
+                </span>
+              )}
+              {item.aiEnabled && item.status === "published" && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-black/40 px-2.5 py-0.5 font-medium text-white/95 backdrop-blur-md">
+                  <Bot className="h-3 w-3 text-violet-300" />
+                  <span>AI Chats</span>
+                </span>
+              )}
+              {item.visibility !== "all" && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-black/40 px-2.5 py-0.5 font-medium text-white/95 backdrop-blur-md">
+                  {item.visibility === "internal" ? (
+                    <>
+                      <Shield className="h-3 w-3 text-indigo-300" />
+                      <span>Nội bộ UX</span>
+                    </>
+                  ) : (
+                    <>
+                      <Users className="h-3 w-3 text-sky-300" />
+                      <span>{(item.allowedRoles || []).join(", ") || "Giới hạn"}</span>
+                    </>
+                  )}
+                </span>
+              )}
+            </div>
+
+            <h1 className="text-2xl sm:text-4xl md:text-[42px] leading-tight font-semibold tracking-tight text-balance text-white">
+              {item.title}
+            </h1>
+          </div>
+        </div>
+
+        {/* Author Metadata Pill + Action Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex w-fit max-w-full items-center gap-3 rounded-xl border border-slate-200/80 bg-slate-100/80 px-3.5 py-2.5">
+            <UserAvatar
+              name={item.authorName}
+              avatarUrl={item.authorAvatar}
+              size="lg"
+              className="size-8 shrink-0"
+            />
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <span className="line-clamp-1 text-sm font-medium text-slate-900">
+                {item.authorName}
+              </span>
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-normal text-slate-500">
+                <span>{item.authorRole}</span>
+                <span className="h-3 w-px shrink-0 bg-slate-300" aria-hidden="true" />
+                <span className="tabular-nums">{formattedDate}</span>
+                {readMinutes !== null && (
+                  <>
+                    <span className="h-3 w-px shrink-0 bg-slate-300" aria-hidden="true" />
+                    <span>{readMinutes} phút đọc</span>
+                  </>
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onCopyLink}
+              className="h-8 gap-1.5 rounded-lg bg-white text-xs cursor-pointer"
+            >
+              <Link2 className="h-3.5 w-3.5" />
+              <span>Copy link</span>
+            </Button>
+            {item.dashboardKey && canManageVis && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setVisibilityEditorOpen((v) => !v)}
+                className="h-8 gap-1.5 rounded-lg bg-white text-xs cursor-pointer"
+              >
+                <Shield className="h-3.5 w-3.5 text-violet-600" />
+                <span>Chế độ xem</span>
+              </Button>
+            )}
+            {canEdit && !item.dashboardKey && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={onEdit}
+                className="h-8 gap-1.5 rounded-lg bg-slate-900 text-white hover:bg-slate-800 text-xs cursor-pointer"
+              >
+                <Edit3 className="h-3.5 w-3.5" />
+                <span>Chỉnh sửa</span>
+              </Button>
+            )}
+            {canDelete && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onRequestDelete}
+                className="h-8 gap-1.5 rounded-lg bg-white text-rose-600 hover:bg-rose-50 border-rose-200 text-xs cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Xóa</span>
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {/* Admin Visibility Editor for Hand-coded Dashboard */}
+        {item.dashboardKey && visibilityEditorOpen && canManageVis && (
+          <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-900">Phân quyền xem Dashboard</span>
+              <button
+                type="button"
+                onClick={() => setVisibilityEditorOpen(false)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <KnowledgeVisibilityControl
+              visibility={item.visibility}
+              allowedRoles={item.allowedRoles || []}
+              onChange={onUpdateVisibility}
+            />
+          </div>
+        )}
+      </header>
+
+      {/* ─── LEAD SUMMARY ─── */}
+      {item.summary && (
+        <p className="border-b border-slate-200/80 pb-6 text-base sm:text-lg leading-7 text-slate-600 text-pretty">
+          {item.summary}
+        </p>
+      )}
+
+      {/* ─── BODY BY TYPE ─── */}
+      {item.type === "doc" && (
+        <article className="w-full min-w-0">
+          <KnowledgeDocRenderer markdown={item.content || ""} variant="editorial" />
+        </article>
+      )}
+
+      {item.type === "canvas" && (
+        <KnowledgeCanvasEditor initialItem={item} readOnly={true} />
+      )}
+
+      {item.type === "dashboard" && DashboardComponent && <DashboardComponent />}
+
+      {/* ─── EDITORIAL FOOTER: TOPICS + AUTHOR BIO + COMMENTS + MORE ─── */}
+      <footer className="flex w-full min-w-0 flex-col gap-8 pt-2">
+        {(item.tags || []).length > 0 && (
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="mr-1 text-xs font-medium tracking-wide text-slate-500 uppercase">
+              Chủ đề
+            </span>
+            {(item.tags || []).map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                onClick={() => onSelectTag(tag)}
+                className="inline-flex items-center rounded-full bg-slate-100 hover:bg-slate-200/80 px-2.5 py-0.5 text-xs font-normal text-slate-700 transition-colors cursor-pointer"
+              >
+                {tag}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="flex items-start gap-4 border-t border-slate-200/90 pt-6">
+          <UserAvatar
+            name={item.authorName}
+            avatarUrl={item.authorAvatar}
+            size="xl"
+            className="size-11 shrink-0"
+          />
+          <div className="flex min-w-0 flex-col gap-1">
+            <p className="text-sm font-semibold text-slate-900">
+              Biên soạn bởi {item.authorName}
+            </p>
+            <p className="max-w-[68ch] text-sm leading-6 text-slate-500 text-pretty">
+              {item.authorRole} · Cập nhật lần cuối {formattedDate} · Chuyên mục {item.category} trên MBBank UX Knowledge.
+            </p>
+          </div>
+        </div>
+
+        {item.status === "published" && (
+          <KnowledgeCommentsSection
+            item={item}
+            session={session}
+            onAddComment={onAddComment}
+            onDeleteComment={onDeleteComment}
+            onToggleLock={onToggleCommentsLock}
+          />
+        )}
+
+        {relatedItems.length > 0 && (
+          <section aria-labelledby="more-from-knowledge-title" className="flex w-full min-w-0 flex-col gap-4">
+            <h2
+              id="more-from-knowledge-title"
+              className="text-2xl leading-snug font-semibold tracking-tight text-slate-900"
+            >
+              Xem thêm trong Knowledge
+            </h2>
+            <div className="flex w-full min-w-0 flex-col divide-y divide-slate-200/90 border-y border-slate-200/90">
+              {relatedItems.map((rel) => {
+                const relType = TYPE_LABEL_AND_DOT[rel.type]
+                return (
+                  <button
+                    key={rel.id}
+                    type="button"
+                    onClick={() => onOpenRelated(rel.id)}
+                    className="group flex w-full min-w-0 items-center justify-between gap-5 py-4 text-left outline-none cursor-pointer"
+                  >
+                    <span className="flex min-w-0 flex-col gap-1">
+                      <span className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-medium text-slate-500">
+                        <span>{rel.category}</span>
+                        <span className="h-3 w-px shrink-0 bg-slate-300" aria-hidden="true" />
+                        <span>{relType.label}</span>
+                        <span className="h-3 w-px shrink-0 bg-slate-300" aria-hidden="true" />
+                        <span className="tabular-nums">{formatDate(rel.updatedAt)}</span>
+                      </span>
+                      <span className="line-clamp-2 text-base leading-snug font-medium text-slate-900 underline-offset-4 group-hover:text-blue-600 group-hover:underline group-focus-visible:text-blue-600 group-focus-visible:underline">
+                        {rel.title}
+                      </span>
+                      {rel.summary && (
+                        <span className="line-clamp-2 text-sm leading-6 text-slate-500 text-pretty">
+                          {rel.summary}
+                        </span>
+                      )}
+                    </span>
+                    <span className="flex shrink-0 items-center self-center text-slate-400 group-hover:text-blue-600 group-focus-visible:text-blue-600">
+                      <ArrowRight className="size-5 transition-transform duration-200 ease-out motion-safe:group-hover:translate-x-1" />
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+        )}
+      </footer>
+    </div>
+  )
+}

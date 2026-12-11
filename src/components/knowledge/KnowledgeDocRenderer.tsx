@@ -162,7 +162,14 @@ function renderInline(text: string): React.ReactNode[] {
   })
 }
 
-export function KnowledgeDocRenderer({ markdown }: { markdown: string }) {
+export function KnowledgeDocRenderer({
+  markdown,
+  variant = "default",
+}: {
+  markdown: string
+  variant?: "default" | "editorial"
+}) {
+  const isEditorial = variant === "editorial"
   const lines = String(markdown || "").split(/\r?\n/)
   const blocks: React.ReactNode[] = []
   const usedIds = new Map<string, number>()
@@ -201,19 +208,43 @@ export function KnowledgeDocRenderer({ markdown }: { markdown: string }) {
       const id = count === 0 ? base : `${base}-${count}`
       if (level === 1) {
         blocks.push(
-          <h1 key={`h-${i}`} id={id} className="scroll-mt-20 mt-6 mb-3 text-xl sm:text-2xl font-bold text-slate-950 tracking-tight">
+          <h1
+            key={`h-${i}`}
+            id={id}
+            className={
+              isEditorial
+                ? "scroll-mt-8 mt-6 mb-3 text-2xl sm:text-3xl font-semibold tracking-tight text-slate-950"
+                : "scroll-mt-20 mt-6 mb-3 text-xl sm:text-2xl font-bold text-slate-950 tracking-tight"
+            }
+          >
             {renderInline(rawText)}
           </h1>,
         )
       } else if (level === 2) {
         blocks.push(
-          <h2 key={`h-${i}`} id={id} className="scroll-mt-20 mt-6 mb-2.5 text-lg font-bold text-slate-900 tracking-tight border-b border-slate-100 pb-1.5">
+          <h2
+            key={`h-${i}`}
+            id={id}
+            className={
+              isEditorial
+                ? "scroll-mt-8 mt-8 mb-3 text-2xl leading-snug font-semibold tracking-tight text-slate-900"
+                : "scroll-mt-20 mt-6 mb-2.5 text-lg font-bold text-slate-900 tracking-tight border-b border-slate-100 pb-1.5"
+            }
+          >
             {renderInline(rawText)}
           </h2>,
         )
       } else {
         blocks.push(
-          <h3 key={`h-${i}`} id={id} className="scroll-mt-20 mt-4 mb-2 text-sm sm:text-base font-bold text-slate-800">
+          <h3
+            key={`h-${i}`}
+            id={id}
+            className={
+              isEditorial
+                ? "scroll-mt-8 mt-6 mb-2 text-lg leading-snug font-semibold text-slate-900"
+                : "scroll-mt-20 mt-4 mb-2 text-sm sm:text-base font-bold text-slate-800"
+            }
+          >
             {renderInline(rawText)}
           </h3>,
         )
@@ -284,6 +315,20 @@ export function KnowledgeDocRenderer({ markdown }: { markdown: string }) {
             ? "border-emerald-300 bg-emerald-50/70 text-emerald-950"
             : "border-blue-300 bg-blue-50/60 text-slate-800"
 
+      if (isEditorial && !kind) {
+        blocks.push(
+          <blockquote
+            key={`q-${i}`}
+            className="my-6 border-y border-slate-200 py-5 text-lg leading-8 font-medium text-slate-900 text-pretty md:text-xl md:leading-9 space-y-2"
+          >
+            {bodyLines.map((ql, qIdx) => (
+              <p key={qIdx} className="leading-relaxed">{renderInline(ql)}</p>
+            ))}
+          </blockquote>,
+        )
+        continue
+      }
+
       blocks.push(
         <blockquote key={`q-${i}`} className={cn("my-3 rounded-xl border-l-4 px-4 py-2.5 text-xs sm:text-sm space-y-1", toneClass)}>
           {kind && <div className="text-[11px] font-bold uppercase tracking-wider">{kind}</div>}
@@ -314,7 +359,9 @@ export function KnowledgeDocRenderer({ markdown }: { markdown: string }) {
         <ListTag
           key={`list-${i}`}
           className={cn(
-            "my-2.5 space-y-1.5 pl-5 text-xs sm:text-sm text-slate-700",
+            isEditorial
+              ? "my-3.5 space-y-2 pl-5 text-base leading-7 text-slate-600"
+              : "my-2.5 space-y-1.5 pl-5 text-xs sm:text-sm text-slate-700",
             isOrdered ? "list-decimal" : "list-disc",
           )}
         >
@@ -337,7 +384,14 @@ export function KnowledgeDocRenderer({ markdown }: { markdown: string }) {
     }
 
     blocks.push(
-      <p key={`p-${i}`} className="my-2 text-xs sm:text-sm text-slate-700 leading-relaxed">
+      <p
+        key={`p-${i}`}
+        className={
+          isEditorial
+            ? "my-3.5 text-base leading-7 text-slate-600 text-pretty"
+            : "my-2 text-xs sm:text-sm text-slate-700 leading-relaxed"
+        }
+      >
         {renderInline(line)}
       </p>,
     )

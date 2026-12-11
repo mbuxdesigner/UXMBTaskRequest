@@ -1,18 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { motion, AnimatePresence } from "framer-motion"
 import {
-  ArrowLeft,
   BarChart3,
-  Bot,
   ChevronDown,
-  Edit3,
   FileText,
   GitBranch,
-  Link2,
   Plus,
   RefreshCw,
   Search,
-  Shield,
   Trash2,
   X,
 } from "lucide-react"
@@ -42,22 +37,17 @@ import {
   type KnowledgeItemMeta,
   type KnowledgeType,
 } from "@/types/knowledge"
-import { getKnowledgeDashboardByKey } from "@/components/knowledge/dashboards/registry"
-import { extractTocHeadings, KnowledgeDocRenderer } from "@/components/knowledge/KnowledgeDocRenderer"
 import { KnowledgeDocEditor } from "@/components/knowledge/KnowledgeDocEditor"
 import { KnowledgeCanvasEditor } from "@/components/knowledge/KnowledgeCanvasEditor"
-import { KnowledgeVisibilityBadge, KnowledgeVisibilityControl } from "@/components/knowledge/KnowledgeVisibilityControl"
-import { KnowledgeCommentsSection } from "@/components/knowledge/KnowledgeCommentsSection"
+import { KnowledgeDetailView } from "@/components/knowledge/KnowledgeDetailView"
 import KnowledgeFilterPopover, {
   KNOWLEDGE_SCOPE_LABELS,
   type KnowledgeScopeFilter,
 } from "@/components/knowledge/KnowledgeFilterPopover"
 import { KnowledgeEditorialCard } from "@/components/knowledge/KnowledgeEditorialCard"
 import PageHeader from "@/components/common/PageHeader"
-import { UserAvatar } from "@/components/common/UserAvatar"
 import { EmptyState } from "@/components/reui/empty-state"
 import { IconTile } from "@/components/reui/icon-tile"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog } from "@/components/ui/dialog"
 import { toast } from "@/components/ui/toast"
@@ -120,7 +110,6 @@ export default function KnowledgePage() {
   const [isEditing, setIsEditing] = useState(false)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [createMenuOpen, setCreateMenuOpen] = useState(false)
-  const [visibilityEditorOpen, setVisibilityEditorOpen] = useState(false)
   const [deleteTargetItem, setDeleteTargetItem] = useState<KnowledgeItem | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
 
@@ -328,8 +317,6 @@ export default function KnowledgePage() {
     const canEdit = canEditKnowledgeItem(session, activeItem)
     const canDelete = canDeleteKnowledgeItem(session, activeItem)
     const canManageVis = canManageKnowledgeVisibility(session, activeItem)
-    const dashboardEntry = activeItem.dashboardKey ? getKnowledgeDashboardByKey(activeItem.dashboardKey) : undefined
-    const tocHeadings = activeItem.type === "doc" && !isEditing ? extractTocHeadings(activeItem.content || "") : []
 
     if (isEditing && activeItem.type === "doc") {
       return (
@@ -370,214 +357,82 @@ export default function KnowledgePage() {
       )
     }
 
-    const DashboardComponent = dashboardEntry?.component
-    const typeMeta = TYPE_BADGE_META[activeItem.type]
-
     return (
-      <div className="w-full space-y-5">
-        {/* Top Detail Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 shadow-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setActiveItem(null)
-                setIsEditing(false)
-                setVisibilityEditorOpen(false)
-                setHashItemId(null)
-              }}
-              className="h-8 gap-1.5 rounded-lg text-xs"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span>Knowledge</span>
-            </Button>
-            <span className={cn("inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold", typeMeta.badgeClass)}>
-              <typeMeta.icon className="h-3 w-3" />
-              <span>{typeMeta.label}</span>
-            </span>
-            {activeItem.status === "draft" && (
-              <Badge variant="warning" size="xs">Bản nháp</Badge>
-            )}
-            <KnowledgeVisibilityBadge visibility={activeItem.visibility} allowedRoles={activeItem.allowedRoles} />
-            {activeItem.aiEnabled && activeItem.status === "published" && (
-              <Badge variant="purple" size="xs" icon={<Bot className="h-3 w-3" />}>
-                AI Chats
-              </Badge>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={() => handleCopyLink(activeItem.id)} className="h-8 gap-1.5 rounded-lg text-xs">
-              <Link2 className="h-3.5 w-3.5" />
-              <span>Copy link</span>
-            </Button>
-            {activeItem.dashboardKey && canManageVis && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setVisibilityEditorOpen((v) => !v)}
-                className="h-8 gap-1.5 rounded-lg text-xs"
-              >
-                <Shield className="h-3.5 w-3.5 text-violet-600" />
-                <span>Chế độ xem</span>
-              </Button>
-            )}
-            {canEdit && !activeItem.dashboardKey && (
-              <Button type="button" size="sm" onClick={() => setIsEditing(true)} className="h-8 gap-1.5 rounded-lg bg-slate-900 text-white hover:bg-slate-800 text-xs">
-                <Edit3 className="h-3.5 w-3.5" />
-                <span>Chỉnh sửa</span>
-              </Button>
-            )}
-            {canDelete && (
-              <Button type="button" variant="outline" size="sm" onClick={() => setDeleteTargetItem(activeItem)} className="h-8 gap-1.5 rounded-lg text-rose-600 hover:bg-rose-50 border-rose-200 text-xs">
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>Xóa</span>
-              </Button>
-            )}
-          </div>
-        </div>
-
-        {/* Admin Visibility Editor for Hand-coded Dashboard */}
-        {activeItem.dashboardKey && visibilityEditorOpen && canManageVis && (
-          <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-900">Phân quyền xem Dashboard</span>
-              <button type="button" onClick={() => setVisibilityEditorOpen(false)} className="text-slate-400 hover:text-slate-700 cursor-pointer"><X className="h-4 w-4" /></button>
-            </div>
-            <KnowledgeVisibilityControl
-              visibility={activeItem.visibility}
-              allowedRoles={activeItem.allowedRoles || []}
-              onChange={async (v, roles) => {
-                const updated: KnowledgeItem = {
-                  ...activeItem,
-                  visibility: v,
-                  allowedRoles: v === "custom" ? roles : undefined,
-                }
-                const res = await saveKnowledgeItemToCloud(updated)
-                if (res.success) {
-                  setActiveItem(res.item)
-                  setItems(getCachedKnowledgeIndex(session))
-                  toast.success("Đã cập nhật chế độ xem")
-                }
-              }}
-            />
-          </div>
-        )}
-
-        {/* Title & Author Hero */}
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-6 shadow-xs space-y-3">
-          {activeItem.coverUrl && (
-            <img
-              src={activeItem.coverUrl}
-              alt={activeItem.title}
-              className="w-full max-h-60 object-cover rounded-xl border border-slate-100 mb-3"
-            />
-          )}
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="secondary" size="xs">{activeItem.category}</Badge>
-            {(activeItem.tags || []).map((t) => (
-              <span key={t} className="text-[11px] font-medium text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">
-                #{t}
-              </span>
-            ))}
-          </div>
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-950 tracking-tight">{activeItem.title}</h1>
-          {activeItem.summary && (
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{activeItem.summary}</p>
-          )}
-          <div className="pt-2.5 flex flex-wrap items-center gap-3 text-xs text-slate-500 border-t border-slate-100">
-            <div className="flex items-center gap-2">
-              <UserAvatar name={activeItem.authorName} avatarUrl={activeItem.authorAvatar} size="xs" />
-              <span className="font-semibold text-slate-800">{activeItem.authorName}</span>
-            </div>
-            <span>·</span>
-            <span>Cập nhật {formatRelativeDate(activeItem.updatedAt)}</span>
-          </div>
-        </div>
-
-        {/* Body by Type */}
-        {activeItem.type === "doc" && (
-          <div className={cn("grid gap-5", tocHeadings.length > 0 ? "grid-cols-1 lg:grid-cols-12" : "grid-cols-1")}>
-            <article className={cn("rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-7 shadow-xs", tocHeadings.length > 0 ? "lg:col-span-9" : "")}>
-              <KnowledgeDocRenderer markdown={activeItem.content || ""} />
-            </article>
-
-            {tocHeadings.length > 0 && (
-              <aside className="lg:col-span-3">
-                <div className="sticky top-20 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs space-y-2">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">Mục lục</h4>
-                  <nav className="space-y-1">
-                    {tocHeadings.map((h) => (
-                      <a
-                        key={h.id}
-                        href={`#knowledge?id=${encodeURIComponent(activeItem.id)}`}
-                        onClick={(e) => {
-                          e.preventDefault()
-                          document.getElementById(h.id)?.scrollIntoView({ behavior: "smooth", block: "start" })
-                        }}
-                        className={cn(
-                          "block text-xs text-slate-600 hover:text-slate-950 truncate py-0.5 transition-colors",
-                          h.level === 2 && "pl-2.5",
-                          h.level === 3 && "pl-5 text-[11px] text-slate-500",
-                        )}
-                      >
-                        {h.text}
-                      </a>
-                    ))}
-                  </nav>
-                </div>
-              </aside>
-            )}
-          </div>
-        )}
-
-        {activeItem.type === "canvas" && (
-          <KnowledgeCanvasEditor initialItem={activeItem} readOnly={true} />
-        )}
-
-        {activeItem.type === "dashboard" && DashboardComponent && (
-          <DashboardComponent />
-        )}
-
-        {/* Comments */}
-        {activeItem.status === "published" && (
-          <KnowledgeCommentsSection
-            item={activeItem}
-            session={session}
-            onAddComment={async (content) => {
-              if (!session) return
-              const res = await addKnowledgeComment(activeItem.id, content, session)
-              if (res.success && res.item) {
-                setActiveItem(res.item)
-                setItems(getCachedKnowledgeIndex(session))
-              } else {
-                toast.error("Không thể gửi bình luận", res.message)
-              }
-            }}
-            onDeleteComment={async (cmtId) => {
-              const res = await deleteKnowledgeComment(activeItem.id, cmtId)
-              if (res.success && res.item) {
-                setActiveItem(res.item)
-                setItems(getCachedKnowledgeIndex(session))
-              } else {
-                toast.error("Không thể xóa bình luận", res.message)
-              }
-            }}
-            onToggleLock={async (locked) => {
-              const res = await toggleKnowledgeCommentsLock(activeItem.id, locked)
-              if (res.success && res.item) {
-                setActiveItem(res.item)
-                setItems(getCachedKnowledgeIndex(session))
-                toast.success(locked ? "Đã khóa bình luận" : "Đã mở lại bình luận")
-              } else {
-                toast.error("Không thể cập nhật", res.message)
-              }
-            }}
-          />
-        )}
+      <div className="w-full">
+        <KnowledgeDetailView
+          item={activeItem}
+          allVisibleItems={visibleItems}
+          session={session}
+          canEdit={canEdit}
+          canDelete={canDelete}
+          canManageVis={canManageVis}
+          formattedDate={formatRelativeDate(activeItem.updatedAt)}
+          formatDate={formatRelativeDate}
+          onBack={() => {
+            setActiveItem(null)
+            setIsEditing(false)
+            setHashItemId(null)
+          }}
+          onOpenRelated={(id) => {
+            void openItemById(id)
+            window.scrollTo({ top: 0, behavior: "smooth" })
+          }}
+          onSelectTag={(tag) => {
+            setActiveItem(null)
+            setIsEditing(false)
+            setHashItemId(null)
+            setSearchQuery("")
+            setSelectedTypes([])
+            setSelectedScopes([])
+            setSelectedCategories([])
+            setSelectedTags([tag])
+          }}
+          onCopyLink={() => handleCopyLink(activeItem.id)}
+          onEdit={() => setIsEditing(true)}
+          onRequestDelete={() => setDeleteTargetItem(activeItem)}
+          onUpdateVisibility={async (v, roles) => {
+            const updated: KnowledgeItem = {
+              ...activeItem,
+              visibility: v,
+              allowedRoles: v === "custom" ? roles : undefined,
+            }
+            const res = await saveKnowledgeItemToCloud(updated)
+            if (res.success) {
+              setActiveItem(res.item)
+              setItems(getCachedKnowledgeIndex(session))
+              toast.success("Đã cập nhật chế độ xem")
+            }
+          }}
+          onAddComment={async (content) => {
+            if (!session) return
+            const res = await addKnowledgeComment(activeItem.id, content, session)
+            if (res.success && res.item) {
+              setActiveItem(res.item)
+              setItems(getCachedKnowledgeIndex(session))
+            } else {
+              toast.error("Không thể gửi bình luận", res.message)
+            }
+          }}
+          onDeleteComment={async (cmtId) => {
+            const res = await deleteKnowledgeComment(activeItem.id, cmtId)
+            if (res.success && res.item) {
+              setActiveItem(res.item)
+              setItems(getCachedKnowledgeIndex(session))
+            } else {
+              toast.error("Không thể xóa bình luận", res.message)
+            }
+          }}
+          onToggleCommentsLock={async (locked) => {
+            const res = await toggleKnowledgeCommentsLock(activeItem.id, locked)
+            if (res.success && res.item) {
+              setActiveItem(res.item)
+              setItems(getCachedKnowledgeIndex(session))
+              toast.success(locked ? "Đã khóa bình luận" : "Đã mở lại bình luận")
+            } else {
+              toast.error("Không thể cập nhật", res.message)
+            }
+          }}
+        />
 
         {/* Popup xác nhận xóa chuẩn ReUI Alert Dialog */}
         <Dialog
