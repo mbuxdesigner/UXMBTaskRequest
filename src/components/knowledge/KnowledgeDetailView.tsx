@@ -142,15 +142,101 @@ export function KnowledgeDetailView({
   const dashboardEntry = item.dashboardKey ? getKnowledgeDashboardByKey(item.dashboardKey) : undefined
   const DashboardComponent = dashboardEntry?.component
   const readMinutes = item.type === "doc" ? estimateReadMinutes(item.content) : null
-  const containerMaxWidth = item.type === "doc" ? "max-w-3xl" : "max-w-6xl"
+  const isDoc = item.type === "doc"
 
   return (
-    <div className={cn("mx-auto flex w-full flex-col gap-8 pb-10", containerMaxWidth)}>
-      {/* ─── HEADER: 16:9 COVER HERO + AUTHOR PILL + ACTIONS ─── */}
+    <div className="flex w-full flex-col gap-6 pb-10">
+      {/* ─── TOP NAVIGATION & ACTION BAR (Outside Cover Image) ─── */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onBack}
+          className="h-9 gap-1.5 rounded-xl border-slate-200/90 bg-white px-3 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 hover:text-slate-950 cursor-pointer"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          <span>Quay lại Knowledge Hub</span>
+        </Button>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {canPin && onTogglePin && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onTogglePin}
+              className={cn(
+                "h-8 gap-1.5 rounded-lg text-xs cursor-pointer",
+                item.pinned
+                  ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                  : "bg-white",
+              )}
+            >
+              <Pin className="h-3.5 w-3.5" />
+              <span>{item.pinned ? "Bỏ ghim" : "Ghim bài"}</span>
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onCopyLink}
+            className="h-8 gap-1.5 rounded-lg bg-white text-xs cursor-pointer"
+          >
+            <Link2 className="h-3.5 w-3.5" />
+            <span>Copy link</span>
+          </Button>
+          {item.dashboardKey && canManageVis && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setVisibilityEditorOpen((v) => !v)}
+              className="h-8 gap-1.5 rounded-lg bg-white text-xs cursor-pointer"
+            >
+              <Shield className="h-3.5 w-3.5 text-violet-600" />
+              <span>Chế độ xem</span>
+            </Button>
+          )}
+          {canEdit && !item.dashboardKey && (
+            <Button
+              type="button"
+              size="sm"
+              onClick={onEdit}
+              className="h-8 gap-1.5 rounded-lg bg-slate-900 text-white hover:bg-slate-800 text-xs cursor-pointer"
+            >
+              <Edit3 className="h-3.5 w-3.5" />
+              <span>Chỉnh sửa</span>
+            </Button>
+          )}
+          {canDelete && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onRequestDelete}
+              className="h-8 gap-1.5 rounded-lg bg-white text-rose-600 hover:bg-rose-50 border-rose-200 text-xs cursor-pointer"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Xóa</span>
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* ─── MAIN DETAIL CONTENT (Full width for Dashboard/Canvas, max-w-4xl for Doc) ─── */}
+      <div className={cn("flex w-full flex-col", isDoc ? "mx-auto max-w-4xl gap-7" : "gap-6")}>
+      {/* ─── HEADER: COVER HERO + AUTHOR PILL ─── */}
       <header className="flex w-full min-w-0 flex-col gap-4">
         <div
           style={{ backgroundColor: `rgb(${r}, ${g}, ${b})` }}
-          className="relative aspect-[16/9] min-h-[19rem] sm:min-h-0 w-full overflow-hidden rounded-2xl border border-black/10 shadow-sm"
+          className={cn(
+            "relative w-full overflow-hidden rounded-2xl border border-black/10 shadow-sm",
+            isDoc
+              ? "aspect-[16/9] max-h-[400px] min-h-[16rem]"
+              : "h-48 sm:h-56 md:h-64",
+          )}
         >
           <img
             src={coverSrc}
@@ -180,16 +266,7 @@ export function KnowledgeDetailView({
           />
 
           {/* Bottom Overlay Content */}
-          <div className="absolute inset-x-0 bottom-0 z-20 flex flex-col gap-3.5 p-5 sm:gap-4 sm:p-7 md:p-8">
-            <button
-              type="button"
-              onClick={onBack}
-              className="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-white/85 underline-offset-4 transition-colors hover:text-white hover:underline cursor-pointer"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              <span>Knowledge</span>
-            </button>
-
+          <div className="absolute inset-x-0 bottom-0 z-20 flex flex-col gap-3 p-5 sm:gap-3.5 sm:p-7 md:p-8">
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-0.5 font-semibold text-slate-900 shadow-xs">
                 {item.category}
@@ -238,7 +315,7 @@ export function KnowledgeDetailView({
           </div>
         </div>
 
-        {/* Author Metadata Pill + Action Controls */}
+        {/* Author Metadata Pill */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="inline-flex w-fit max-w-full items-center gap-3 rounded-xl border border-slate-200/80 bg-slate-100/80 px-3.5 py-2.5">
             <UserAvatar
@@ -263,71 +340,6 @@ export function KnowledgeDetailView({
                 )}
               </p>
             </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {canPin && onTogglePin && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={onTogglePin}
-                className={cn(
-                  "h-8 gap-1.5 rounded-lg text-xs cursor-pointer",
-                  item.pinned
-                    ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
-                    : "bg-white",
-                )}
-              >
-                <Pin className="h-3.5 w-3.5" />
-                <span>{item.pinned ? "Bỏ ghim" : "Ghim bài"}</span>
-              </Button>
-            )}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onCopyLink}
-              className="h-8 gap-1.5 rounded-lg bg-white text-xs cursor-pointer"
-            >
-              <Link2 className="h-3.5 w-3.5" />
-              <span>Copy link</span>
-            </Button>
-            {item.dashboardKey && canManageVis && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setVisibilityEditorOpen((v) => !v)}
-                className="h-8 gap-1.5 rounded-lg bg-white text-xs cursor-pointer"
-              >
-                <Shield className="h-3.5 w-3.5 text-violet-600" />
-                <span>Chế độ xem</span>
-              </Button>
-            )}
-            {canEdit && !item.dashboardKey && (
-              <Button
-                type="button"
-                size="sm"
-                onClick={onEdit}
-                className="h-8 gap-1.5 rounded-lg bg-slate-900 text-white hover:bg-slate-800 text-xs cursor-pointer"
-              >
-                <Edit3 className="h-3.5 w-3.5" />
-                <span>Chỉnh sửa</span>
-              </Button>
-            )}
-            {canDelete && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={onRequestDelete}
-                className="h-8 gap-1.5 rounded-lg bg-white text-rose-600 hover:bg-rose-50 border-rose-200 text-xs cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>Xóa</span>
-              </Button>
-            )}
           </div>
         </div>
 
@@ -475,6 +487,7 @@ export function KnowledgeDetailView({
           </section>
         )}
       </footer>
+      </div>
     </div>
   )
 }
