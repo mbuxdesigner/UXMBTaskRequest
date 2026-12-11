@@ -27,7 +27,27 @@ export interface KnowledgeComment {
   updatedAt?: string
 }
 
-export type CanvasNodeType = "start" | "step" | "decision" | "system" | "note"
+export type CanvasNodeType =
+  | "start"
+  | "step"
+  | "decision"
+  | "system"
+  | "note"
+  | "rect"
+  | "diamond"
+  | "ellipse"
+  | "sticky"
+  | "text"
+  | "frame"
+
+export type CanvasFillPreset =
+  | "transparent"
+  | "amber"
+  | "blue"
+  | "coral"
+  | "green"
+  | "violet"
+  | "slate"
 
 export interface CanvasNode {
   id: string
@@ -36,6 +56,13 @@ export interface CanvasNode {
   description?: string
   x: number
   y: number
+  width?: number
+  height?: number
+  fill?: CanvasFillPreset
+  stroke?: string
+  strokeStyle?: "solid" | "dashed" | "dotted"
+  fontSize?: "sm" | "md" | "lg"
+  opacity?: number
   color?: string
 }
 
@@ -44,11 +71,23 @@ export interface CanvasEdge {
   source: string
   target: string
   label?: string
+  style?: "elbow" | "curved" | "straight"
+  stroke?: string
+  strokeStyle?: "solid" | "dashed" | "dotted"
+}
+
+export interface CanvasFreehandStroke {
+  id: string
+  points: Array<{ x: number; y: number }>
+  stroke: string
+  strokeWidth: number
+  opacity?: number
 }
 
 export interface KnowledgeCanvasData {
   nodes: CanvasNode[]
   edges: CanvasEdge[]
+  strokes?: CanvasFreehandStroke[]
   notes?: string
 }
 

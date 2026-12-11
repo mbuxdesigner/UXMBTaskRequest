@@ -9,6 +9,7 @@ import {
 } from "./aiArtifactsService"
 import { syncMasterDataToSheet } from "./googleSheetService"
 import { KNOWLEDGE_DASHBOARDS } from "@/components/knowledge/dashboards/registry"
+import { CANVAS_TEMPLATES } from "@/components/knowledge/canvas/canvasConfig"
 import { canViewKnowledgeItem } from "@/lib/knowledgePermissions"
 import type {
   KnowledgeComment,
@@ -38,6 +39,7 @@ const EDITORIAL_COVERS = [
 
 const SEED_COVER_BY_ID: Record<string, string> = {
   "kb-dash-ux-performance": EDITORIAL_COVERS[3],
+  "kb-canvas-product-discovery": EDITORIAL_COVERS[5],
   "kb-art-quy-trinh-7-khau": EDITORIAL_COVERS[0],
   "kb-art-design-handoff-spec": EDITORIAL_COVERS[1],
   "kb-art-sla-po-pending": EDITORIAL_COVERS[2],
@@ -112,7 +114,30 @@ function getSeedKnowledgeItems(): KnowledgeItem[] {
     comments: [],
   }))
 
-  return [...dashSeeds, ...docSeeds]
+  const canvasSeed: KnowledgeItem = {
+    id: "kb-canvas-product-discovery",
+    type: "canvas",
+    title: "Product Discovery Map — Luồng sản phẩm MBBank",
+    summary: "Bảng whiteboard mẫu gồm Goals, User Flow, UI Screen Notes, Open Questions và Decisions.",
+    category: "Sản phẩm / Squad",
+    tags: ["Canvas", "User Flow", "Discovery"],
+    coverUrl: SEED_COVER_BY_ID["kb-canvas-product-discovery"],
+    status: "published",
+    visibility: "all",
+    commentsLocked: false,
+    aiEnabled: false,
+    authorName: "MB UX Team",
+    authorEmail: "cuongdm5@mbbank.com.vn",
+    authorRole: "Admin",
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    commentCount: 0,
+    isSeed: true,
+    canvasData: CANVAS_TEMPLATES[0].data,
+    comments: [],
+  }
+
+  return [...dashSeeds, canvasSeed, ...docSeeds]
 }
 
 function toMeta(item: KnowledgeItem): KnowledgeItemMeta {
