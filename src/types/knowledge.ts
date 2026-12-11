@@ -106,6 +106,7 @@ export interface KnowledgeItemMeta {
   aiEnabled: boolean
   pinned?: boolean
   pinnedAt?: string
+  pinnedOrder?: number
   authorName: string
   authorEmail: string
   authorRole: UserRole
