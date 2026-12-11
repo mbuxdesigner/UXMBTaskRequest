@@ -120,6 +120,46 @@ export default async function handler(req: Request): Promise<Response> {
   try {
     if (req.method === "GET") {
       const incomingUrl = new URL(req.url)
+      const drivePreviewId = incomingUrl.searchParams.get("drive_preview")?.trim() || ""
+      if (drivePreviewId) {
+        if (!/^[a-zA-Z0-9_-]{10,120}$/.test(drivePreviewId)) {
+          return new Response(
+            JSON.stringify({ status: "error", message: "Invalid Drive file ID" }),
+            {
+              status: 400,
+              headers: { ...corsHeaders, "Content-Type": "application/json" },
+            },
+          )
+        }
+        const previewCandidates = [
+          `https://lh3.googleusercontent.com/d/${encodeURIComponent(drivePreviewId)}=w120`,
+          `https://drive.google.com/thumbnail?id=${encodeURIComponent(drivePreviewId)}&sz=w120`,
+        ]
+        for (const previewUrl of previewCandidates) {
+          try {
+            const imgRes = await fetch(previewUrl)
+            const ct = (imgRes.headers.get("content-type") || "").toLowerCase()
+            if (imgRes.ok && ct.startsWith("image/") && imgRes.body) {
+              return new Response(imgRes.body, {
+                status: 200,
+                headers: {
+                  ...corsHeaders,
+                  "Content-Type": ct,
+                  "Cache-Control": "public, max-age=86400",
+                },
+              })
+            }
+          } catch {}
+        }
+        return new Response(
+          JSON.stringify({ status: "error", message: "Drive preview unavailable" }),
+          {
+            status: 404,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          },
+        )
+      }
+
       const outgoingUrl = new URL(upstreamUrl)
 
       incomingUrl.searchParams.forEach((val, key) => {

@@ -413,3 +413,11 @@ assert.match(
 )
 assert.match(knowledgePageSource, /onBack=\{closeActiveItem\}/)
 console.log("✓ Canonical seed normalization & stale openItemById Back cancellation passed")
+
+// 12. Same-origin /api/gateway?drive_preview CORS-free Drive thumbnail proxy
+const gatewaySource = readFileSync(new URL("../api/gateway.ts", import.meta.url), "utf8")
+assert.match(gatewaySource, /drive_preview/)
+assert.match(gatewaySource, /\^\[a-zA-Z0-9_-\]\{10,120\}\$/)
+assert.match(gatewaySource, /https:\/\/lh3\.googleusercontent\.com\/d\//)
+assert.match(cardSource, /\/api\/gateway\?drive_preview=/)
+console.log("✓ Same-origin /api/gateway?drive_preview proxy contract passed")

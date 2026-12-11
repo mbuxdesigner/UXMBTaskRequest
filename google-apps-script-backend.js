@@ -7376,31 +7376,41 @@ function handleGetDriveImagePreview(data) {
   if (!fileId) {
     return createJsonResponse({ status: "error", message: "Thiếu file_id." });
   }
-  try {
-    const thumbRes = UrlFetchApp.fetch(
-      "https://drive.google.com/thumbnail?id=" + encodeURIComponent(fileId) + "&sz=w64",
-      {
-        headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() },
-        muteHttpExceptions: true,
-      },
-    );
-    if (thumbRes.getResponseCode() === 200) {
-      const blob = thumbRes.getBlob();
-      const ct = String(blob.getContentType() || "").toLowerCase();
-      if (ct.indexOf("image/") === 0) {
-        return createJsonResponse({
-          status: "success",
-          data_url: "data:" + ct + ";base64," + Utilities.base64Encode(blob.getBytes()),
-        });
+  const previewUrls = [
+    "https://lh3.googleusercontent.com/d/" + encodeURIComponent(fileId) + "=w64",
+    "https://drive.google.com/thumbnail?id=" + encodeURIComponent(fileId) + "&sz=w64",
+  ];
+  for (let i = 0; i < previewUrls.length; i += 1) {
+    try {
+      const thumbRes = UrlFetchApp.fetch(previewUrls[i], { muteHttpExceptions: true });
+      if (thumbRes.getResponseCode() === 200) {
+        const blob = thumbRes.getBlob();
+        const ct = String(blob.getContentType() || "").toLowerCase();
+        if (ct.indexOf("image/") === 0) {
+          return createJsonResponse({
+            status: "success",
+            data_url: "data:" + ct + ";base64," + Utilities.base64Encode(blob.getBytes()),
+          });
+        }
       }
-    }
-  } catch (err) {}
+    } catch (err) {}
+  }
 
   try {
     const file = DriveApp.getFileById(fileId);
+    const thumbBlob = file.getThumbnail();
+    if (thumbBlob) {
+      const tct = String(thumbBlob.getContentType() || "").toLowerCase();
+      if (tct.indexOf("image/") === 0) {
+        return createJsonResponse({
+          status: "success",
+          data_url: "data:" + tct + ";base64," + Utilities.base64Encode(thumbBlob.getBytes()),
+        });
+      }
+    }
     const blob = file.getBlob();
     const ct = String(blob.getContentType() || "").toLowerCase();
-    if (ct.indexOf("image/") === 0 && file.getSize() <= 512 * 1024) {
+    if (ct.indexOf("image/") === 0 && file.getSize() <= 3 * 1024 * 1024) {
       return createJsonResponse({
         status: "success",
         data_url: "data:" + ct + ";base64," + Utilities.base64Encode(blob.getBytes()),

@@ -192,6 +192,16 @@ export async function extractCoverTintRgb(url: string, fallback: RgbTuple): Prom
     return fallback
   }
 
+  const fileId = extractGoogleDriveFileId(url)
+  if (fileId) {
+    const gatewayPreviewUrl = `/api/gateway?drive_preview=${encodeURIComponent(fileId)}`
+    const gatewaySampled = await loadImageAndSample(gatewayPreviewUrl, true)
+    if (gatewaySampled) {
+      setCachedCoverTint(url, gatewaySampled)
+      return gatewaySampled
+    }
+  }
+
   const candidates = getDriveImageCandidates(url, "w160")
   for (const candidate of candidates) {
     const sampled = await loadImageAndSample(candidate, !/^(data:|blob:)/i.test(candidate))
@@ -201,7 +211,6 @@ export async function extractCoverTintRgb(url: string, fallback: RgbTuple): Prom
     }
   }
 
-  const fileId = extractGoogleDriveFileId(url)
   if (fileId) {
     const dataUrl = await fetchDriveImagePreviewDataUrl(fileId)
     if (dataUrl) {
