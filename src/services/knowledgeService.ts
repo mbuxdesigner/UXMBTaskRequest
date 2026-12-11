@@ -27,6 +27,36 @@ const SEED_TITLE_BY_ARTIFACT_ID: Record<string, string> = {
   "art-design-system-tokens": "MBBank Design System v3.0 Tokens",
 }
 
+const EDITORIAL_COVERS = [
+  "https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=1200&q=80",
+  "https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=1200&q=80",
+  "https://images.unsplash.com/photo-1531403009284-440f080d1e12?auto=format&fit=crop&w=1200&q=80",
+  "https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=1200&q=80",
+  "https://images.unsplash.com/photo-1558655146-9f40138edfeb?auto=format&fit=crop&w=1200&q=80",
+  "https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?auto=format&fit=crop&w=1200&q=80",
+]
+
+const SEED_COVER_BY_ID: Record<string, string> = {
+  "kb-dash-ux-performance": EDITORIAL_COVERS[3],
+  "kb-art-quy-trinh-7-khau": EDITORIAL_COVERS[0],
+  "kb-art-design-handoff-spec": EDITORIAL_COVERS[1],
+  "kb-art-sla-po-pending": EDITORIAL_COVERS[2],
+  "kb-art-design-system-tokens": EDITORIAL_COVERS[4],
+}
+
+export function getDefaultKnowledgeCover(
+  item: Pick<KnowledgeItemMeta, "id" | "type" | "category" | "coverUrl">,
+): string {
+  if (item.coverUrl && item.coverUrl.trim()) return item.coverUrl.trim()
+  if (SEED_COVER_BY_ID[item.id]) return SEED_COVER_BY_ID[item.id]
+  let hash = 0
+  const seed = `${item.id}:${item.type}:${item.category}`
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0
+  }
+  return EDITORIAL_COVERS[hash % EDITORIAL_COVERS.length]
+}
+
 function resolveSeedTitle(artifactId: string, fallbackName: string): string {
   return SEED_TITLE_BY_ARTIFACT_ID[artifactId] || fallbackName.replace(/\.(md|json)$/i, "").replace(/[-_]+/g, " ")
 }
@@ -40,6 +70,7 @@ function getSeedKnowledgeItems(): KnowledgeItem[] {
     summary: art.summary || "",
     category: art.tags?.includes("Design System") ? "Design System" : "Quy trình & Chuẩn",
     tags: art.tags || ["UX MBBank"],
+    coverUrl: SEED_COVER_BY_ID[`kb-${art.id}`],
     status: "published",
     visibility: "all",
     commentsLocked: false,
@@ -66,6 +97,7 @@ function getSeedKnowledgeItems(): KnowledgeItem[] {
     summary: dash.summary,
     category: dash.category,
     tags: dash.tags,
+    coverUrl: SEED_COVER_BY_ID[dash.id],
     status: "published",
     visibility: dash.defaultVisibility,
     commentsLocked: false,
@@ -134,7 +166,12 @@ export function getCachedKnowledgeIndex(session?: UserSession | null): Knowledge
 
   indexList.forEach((m) => {
     const upgradedTitle = m.isSeed ? seedTitleByKbId.get(m.id) : undefined
-    map.set(m.id, upgradedTitle ? { ...m, title: upgradedTitle } : m)
+    const upgradedCover = m.isSeed && !m.coverUrl ? SEED_COVER_BY_ID[m.id] : m.coverUrl
+    map.set(m.id, {
+      ...m,
+      ...(upgradedTitle ? { title: upgradedTitle } : {}),
+      ...(upgradedCover ? { coverUrl: upgradedCover } : {}),
+    })
   })
 
   seeds.forEach((seed) => {

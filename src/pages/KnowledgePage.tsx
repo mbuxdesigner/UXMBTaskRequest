@@ -20,6 +20,7 @@ import {
   Search,
   Shield,
   Trash2,
+  Users,
   X,
 } from "lucide-react"
 import { getStoredSession, type UserSession } from "@/services/otpAuthService"
@@ -31,6 +32,7 @@ import {
   fetchKnowledgeItemFromCloud,
   getCachedKnowledgeIndex,
   getCachedKnowledgeItem,
+  getDefaultKnowledgeCover,
   saveKnowledgeItemToCloud,
   toggleKnowledgeCommentsLock,
 } from "@/services/knowledgeService"
@@ -1012,136 +1014,122 @@ export default function KnowledgePage() {
             })}
           </div>
         ) : (
-          <div className="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
+          <div className="p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredItems.map((item) => {
               const typeMeta = TYPE_BADGE_META[item.type]
-              const dashMeta = item.dashboardKey ? getKnowledgeDashboardByKey(item.dashboardKey) : undefined
+              const dotClass =
+                item.type === "doc"
+                  ? "bg-blue-600"
+                  : item.type === "canvas"
+                    ? "bg-violet-600"
+                    : "bg-emerald-600"
+              const coverSrc = getDefaultKnowledgeCover(item)
 
               return (
-                <div
+                <article
                   key={item.id}
                   onClick={() => openItemById(item.id)}
-                  className="group bg-white border border-slate-200/90 rounded-2xl p-5 shadow-2xs hover:shadow-md hover:border-slate-300 transition-all cursor-pointer flex flex-col justify-between gap-4"
+                  className="group relative isolate flex h-full min-h-[20rem] sm:min-h-[22.5rem] lg:min-h-[25rem] flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-900 p-0 shadow-none cursor-pointer"
                 >
-                  <div className="space-y-3">
-                    {/* Top Row: Type + Category + Visibility/AI */}
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className={cn("inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold shrink-0", typeMeta.badgeClass)}>
-                          <typeMeta.icon className="h-3 w-3" />
-                          <span>{typeMeta.label}</span>
-                        </span>
-                        <span className="text-[11px] font-medium text-slate-400 truncate">
-                          · {item.category}
-                        </span>
-                      </div>
+                  {/* Full-bleed background photo + smooth zoom on hover */}
+                  <img
+                    src={coverSrc}
+                    alt={item.title}
+                    loading="lazy"
+                    className="absolute inset-0 size-full object-cover transition-transform duration-700 ease-out motion-safe:group-hover:scale-105 motion-reduce:transition-none"
+                  />
 
-                      <div className="flex items-center gap-1 shrink-0">
+                  {/* Bottom contrast scrim */}
+                  <div
+                    className="absolute inset-0 bg-gradient-to-b from-black/10 via-black/15 to-black/88"
+                    aria-hidden="true"
+                  />
+
+                  {/* Ambient radial highlight */}
+                  <div
+                    className="absolute inset-0 bg-[radial-gradient(circle_at_20%_12%,rgba(255,255,255,0.18),transparent_28%),radial-gradient(circle_at_90%_0%,rgba(37,99,235,0.2),transparent_24%)] opacity-80"
+                    aria-hidden="true"
+                  />
+
+                  {/* Card Content Overlay */}
+                  <div className="relative z-20 flex h-full min-h-[20rem] sm:min-h-[22.5rem] lg:min-h-[25rem] flex-col justify-between p-6">
+                    {/* Top row: ReUI white pill badge + minimal capability pills */}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-white/95 hover:bg-white px-3 py-1 text-xs font-semibold text-slate-900 shadow-sm shadow-black/10 transition-colors">
+                        <span className={cn("size-2 rounded-full shrink-0", dotClass)} aria-hidden="true" />
+                        <span>{typeMeta.label}</span>
+                      </span>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
                         {item.status === "draft" && (
-                          <Badge variant="warning" size="xs">Nháp</Badge>
+                          <span className="rounded-full bg-amber-400/95 px-2.5 py-0.5 text-[11px] font-semibold text-slate-950 shadow-xs">
+                            Nháp
+                          </span>
                         )}
                         {item.aiEnabled && item.status === "published" && (
                           <span
                             title="Đã bật cho AI Chats tham khảo"
-                            className="inline-flex items-center gap-0.5 rounded-md border border-violet-200/80 bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700"
+                            className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/45 px-2 py-0.5 text-[11px] font-medium text-white/95 backdrop-blur-md"
                           >
-                            <Bot className="h-2.5 w-2.5" />
+                            <Bot className="h-3 w-3 text-violet-300" />
                             <span>AI</span>
                           </span>
                         )}
-                        <KnowledgeVisibilityBadge visibility={item.visibility} allowedRoles={item.allowedRoles} compact />
+                        {item.visibility !== "all" && (
+                          <span
+                            title={
+                              item.visibility === "internal"
+                                ? "Nội bộ UX (Admin, Design Owner, Designer)"
+                                : `Chỉ định: ${(item.allowedRoles || []).join(", ")}`
+                            }
+                            className="inline-flex items-center justify-center rounded-full border border-white/15 bg-black/45 p-1.5 text-white/90 backdrop-blur-md"
+                          >
+                            {item.visibility === "internal" ? (
+                              <Shield className="h-3 w-3" />
+                            ) : (
+                              <Users className="h-3 w-3" />
+                            )}
+                          </span>
+                        )}
                       </div>
                     </div>
 
-                    {/* Title & Single Summary */}
-                    <div>
-                      <h3 className="text-sm font-bold text-slate-900 group-hover:text-[#1057FB] transition-colors leading-snug line-clamp-2">
+                    {/* Bottom Editorial Text Block */}
+                    <div className="flex min-w-0 flex-col gap-2.5">
+                      <span className="text-[11px] font-medium tracking-[0.12em] text-white/75 uppercase truncate">
+                        {item.category}
+                      </span>
+
+                      <h3 className="text-xl sm:text-2xl leading-tight font-semibold text-white tracking-tight line-clamp-2">
                         {item.title}
                       </h3>
-                      {item.summary && (
-                        <p className="text-xs text-slate-500 mt-1.5 line-clamp-2 leading-relaxed">
-                          {item.summary}
-                        </p>
-                      )}
-                    </div>
 
-                    {/* Type-specific Clean Visual Block (Native ReUI soft tiles) */}
-                    {item.coverUrl && (
-                      <img
-                        src={item.coverUrl}
-                        alt={item.title}
-                        className="h-28 w-full object-cover rounded-xl border border-slate-100"
-                      />
-                    )}
-
-                    {item.type === "dashboard" && (
-                      <div className="grid grid-cols-2 gap-2 pt-1">
-                        {(dashMeta?.previewMetrics || KNOWLEDGE_DASHBOARDS[0]?.previewMetrics || []).slice(0, 2).map((m, idx) => (
-                          <div
-                            key={m.label}
-                            className={cn(
-                              "p-2.5 rounded-xl",
-                              idx === 0 ? "bg-slate-50" : "bg-blue-50/70",
-                            )}
-                          >
-                            <span className={cn("text-[10px] block font-medium", idx === 0 ? "text-slate-400" : "text-blue-500")}>
-                              {m.label}
-                            </span>
-                            <span className={cn("text-xs font-bold mt-0.5 block", idx === 0 ? "text-slate-800" : "text-blue-700")}>
-                              {m.value}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {item.type === "canvas" && (
-                      <div
-                        className="h-16 rounded-xl border border-slate-200/70 bg-slate-50/80 px-3 flex items-center justify-between"
-                        style={{ backgroundImage: "radial-gradient(#CBD5E1 1px, transparent 1px)", backgroundSize: "12px 12px" }}
-                      >
-                        <div className="flex items-center gap-1.5">
-                          <span className="h-5 w-10 rounded-md border border-emerald-300 bg-white shadow-2xs" />
-                          <span className="h-0.5 w-3 bg-slate-300" />
-                          <span className="h-5 w-12 rounded-md border border-blue-300 bg-white shadow-2xs" />
-                          <span className="h-0.5 w-3 bg-slate-300" />
-                          <span className="h-5 w-10 rounded-md border border-amber-300 bg-white shadow-2xs" />
+                      <div className="flex items-center justify-between gap-2 pt-1 text-xs text-white/75">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <UserAvatar name={item.authorName} avatarUrl={item.authorAvatar} size="xs" />
+                          <span className="truncate font-medium text-white/90">{item.authorName}</span>
+                          <span className="text-white/40">·</span>
+                          <span className="shrink-0 tabular-nums">{formatRelativeDate(item.updatedAt)}</span>
                         </div>
-                        <span className="text-[11px] font-semibold text-slate-500 bg-white/90 px-2 py-0.5 rounded-md border border-slate-200/70 tabular-nums">
-                          {item.previewNodes ?? 0} khối · {item.previewEdges ?? 0} nối
-                        </span>
-                      </div>
-                    )}
-
-                    {item.type === "doc" && !item.coverUrl && (item.tags || []).length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {item.tags.slice(0, 3).map((tag) => (
-                          <span
-                            key={tag}
-                            className="rounded-md bg-slate-100/80 px-2 py-0.5 text-[11px] font-medium text-slate-600"
-                          >
-                            #{tag}
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          {item.type === "canvas" && (
+                            <span className="tabular-nums text-[11px] text-white/70">
+                              {item.previewNodes ?? 0} khối
+                            </span>
+                          )}
+                          <span className="inline-flex items-center gap-1">
+                            {item.commentsLocked ? (
+                              <Lock className="h-3.5 w-3.5 text-amber-300" />
+                            ) : (
+                              <MessageSquare className="h-3.5 w-3.5" />
+                            )}
+                            <span className="tabular-nums">{item.commentCount || 0}</span>
                           </span>
-                        ))}
+                        </div>
                       </div>
-                    )}
-                  </div>
-
-                  {/* Footer */}
-                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-500">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <UserAvatar name={item.authorName} avatarUrl={item.authorAvatar} size="xs" />
-                      <span className="truncate font-semibold text-slate-700">{item.authorName}</span>
-                    </div>
-                    <div className="flex items-center gap-2.5 shrink-0">
-                      <span className="tabular-nums">{formatRelativeDate(item.updatedAt)}</span>
-                      <span className="inline-flex items-center gap-1 text-slate-400">
-                        {item.commentsLocked ? <Lock className="h-3 w-3 text-amber-500" /> : <MessageSquare className="h-3 w-3" />}
-                        <span className="tabular-nums">{item.commentCount || 0}</span>
-                      </span>
                     </div>
                   </div>
-                </div>
+                </article>
               )
             })}
           </div>
