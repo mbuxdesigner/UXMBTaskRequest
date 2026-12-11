@@ -58,8 +58,10 @@ import { KnowledgeCommentsSection } from "@/components/knowledge/KnowledgeCommen
 import PageHeader from "@/components/common/PageHeader"
 import { UserAvatar } from "@/components/common/UserAvatar"
 import { EmptyState } from "@/components/reui/empty-state"
+import { IconTile } from "@/components/reui/icon-tile"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Dialog } from "@/components/ui/dialog"
 import { toast } from "@/components/ui/toast"
 import { springs } from "@/lib/motion"
 import { cn } from "@/lib/utils"
@@ -123,6 +125,8 @@ export default function KnowledgePage() {
   const [createMenuOpen, setCreateMenuOpen] = useState(false)
   const [filterPopoverOpen, setFilterPopoverOpen] = useState(false)
   const [visibilityEditorOpen, setVisibilityEditorOpen] = useState(false)
+  const [deleteTargetItem, setDeleteTargetItem] = useState<KnowledgeItem | null>(null)
+  const [isDeleting, setIsDeleting] = useState(false)
 
   // View & Filters
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid")
@@ -309,17 +313,22 @@ export default function KnowledgePage() {
   }
 
   const handleDeleteItem = async (item: KnowledgeItem) => {
-    if (!window.confirm(`Xóa "${item.title}" khỏi Knowledge?`)) return
-    const res = await deleteKnowledgeItemToCloud(item)
-    if (!res.success) {
-      toast.error("Không thể xóa", res.message)
-      return
+    setIsDeleting(true)
+    try {
+      const res = await deleteKnowledgeItemToCloud(item)
+      if (!res.success) {
+        toast.error("Không thể xóa", res.message)
+        return
+      }
+      setDeleteTargetItem(null)
+      setActiveItem(null)
+      setIsEditing(false)
+      setHashItemId(null)
+      setItems(getCachedKnowledgeIndex(session))
+      toast.success("Đã xóa bài viết", item.title)
+    } finally {
+      setIsDeleting(false)
     }
-    setActiveItem(null)
-    setIsEditing(false)
-    setHashItemId(null)
-    setItems(getCachedKnowledgeIndex(session))
-    toast.success("Đã xóa bài viết", item.title)
   }
 
   const handleCopyLink = (id: string) => {
@@ -437,7 +446,7 @@ export default function KnowledgePage() {
               </Button>
             )}
             {canDelete && (
-              <Button type="button" variant="outline" size="sm" onClick={() => handleDeleteItem(activeItem)} className="h-8 gap-1.5 rounded-lg text-rose-600 hover:bg-rose-50 border-rose-200 text-xs">
+              <Button type="button" variant="outline" size="sm" onClick={() => setDeleteTargetItem(activeItem)} className="h-8 gap-1.5 rounded-lg text-rose-600 hover:bg-rose-50 border-rose-200 text-xs">
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>Xóa</span>
               </Button>
@@ -583,6 +592,56 @@ export default function KnowledgePage() {
             }}
           />
         )}
+
+        {/* Popup xác nhận xóa chuẩn ReUI Alert Dialog */}
+        <Dialog
+          open={Boolean(deleteTargetItem)}
+          onClose={() => {
+            if (!isDeleting) setDeleteTargetItem(null)
+          }}
+          size="sm"
+          className="rounded-2xl max-w-[420px] border-slate-200/90 shadow-2xl"
+        >
+          <div className="p-6 text-center flex flex-col items-center">
+            <div className="mb-4">
+              <IconTile size="lg" variant="rose" className="rounded-2xl shadow-xs">
+                <Trash2 className="h-6 w-6 text-rose-600" />
+              </IconTile>
+            </div>
+            <h3 className="text-lg font-bold text-slate-900 tracking-tight">
+              Xóa tài liệu này?
+            </h3>
+            <p className="mt-2 text-xs sm:text-sm text-slate-500 leading-relaxed">
+              Bạn có chắc chắn muốn xóa{" "}
+              <strong className="font-semibold text-slate-800">
+                "{deleteTargetItem?.title}"
+              </strong>{" "}
+              khỏi Knowledge Hub? Nếu bài viết đang đồng bộ với AI Chats, dữ liệu tham khảo cũng sẽ được gỡ bỏ.
+            </p>
+            <div className="mt-6 w-full flex flex-col sm:flex-row gap-2.5">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isDeleting}
+                onClick={() => setDeleteTargetItem(null)}
+                className="flex-1 h-10 rounded-xl font-semibold text-sm border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                Hủy
+              </Button>
+              <Button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => {
+                  if (deleteTargetItem) void handleDeleteItem(deleteTargetItem)
+                }}
+                className="flex-1 h-10 rounded-xl font-semibold text-sm bg-rose-600 hover:bg-rose-700 text-white shadow-xs cursor-pointer gap-1.5"
+              >
+                <Trash2 className="h-4 w-4" />
+                <span>{isDeleting ? "Đang xóa..." : "Xóa bài viết"}</span>
+              </Button>
+            </div>
+          </div>
+        </Dialog>
       </div>
     )
   }
