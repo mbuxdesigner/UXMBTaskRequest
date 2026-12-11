@@ -7,6 +7,7 @@ import {
   BriefcaseBusiness,
   Calendar,
   CalendarDays,
+  CalendarPlus,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -23,7 +24,9 @@ import {
   Flag,
   GripVertical,
   ImageIcon,
+  Layers,
   LayoutGrid,
+  List,
   ListChecks,
   MapPin,
   Maximize2,
@@ -32,6 +35,7 @@ import {
   RefreshCw,
   Repeat2,
   Rocket,
+  Search,
   SlidersHorizontal,
   Sparkles,
   Tag,
@@ -44,6 +48,7 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge, PriorityBadge, StatusPill } from "@/components/ui/badge"
+import { getStatusConfig } from "@/config/statusConfig"
 import { HoverPreview } from "@/components/ui/hover-preview"
 import { RightSheet } from "@/components/ui/right-sheet"
 import { toast } from "@/components/ui/toast"
@@ -274,6 +279,43 @@ function formatShortDate(ymd?: string): string {
   return new Intl.DateTimeFormat("vi-VN", { day: "2-digit", month: "2-digit" }).format(
     new Date(year, month - 1, day),
   )
+}
+
+function parseFlexibleDate(raw?: string): Date | null {
+  if (!raw) return null
+  const trimmed = String(raw).trim()
+  if (!trimmed) return null
+  const dmyMatch = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/)
+  if (dmyMatch) {
+    const day = Number(dmyMatch[1])
+    const month = Number(dmyMatch[2])
+    const year = Number(dmyMatch[3])
+    const parsed = new Date(year, month - 1, day)
+    return Number.isNaN(parsed.getTime()) ? null : parsed
+  }
+  const ymdMatch = trimmed.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/)
+  if (ymdMatch) {
+    const year = Number(ymdMatch[1])
+    const month = Number(ymdMatch[2])
+    const day = Number(ymdMatch[3])
+    const parsed = new Date(year, month - 1, day)
+    return Number.isNaN(parsed.getTime()) ? null : parsed
+  }
+  const fallback = new Date(trimmed)
+  return Number.isNaN(fallback.getTime()) ? null : fallback
+}
+
+function formatCompactDate(raw?: string): string {
+  if (!raw) return ""
+  const parsed = parseFlexibleDate(raw)
+  if (!parsed) return formatShortDate(raw)
+  return new Intl.DateTimeFormat("vi-VN", { day: "2-digit", month: "2-digit" }).format(parsed)
+}
+
+function isDateOlderThanDays(raw?: string, days = 7): boolean {
+  const parsed = parseFlexibleDate(raw)
+  if (!parsed) return false
+  return Date.now() - parsed.getTime() > days * 86_400_000
 }
 
 function formatYMDToDDMMYYYY(ymd?: string): string {
@@ -825,6 +867,9 @@ export default function DesignerPlannerPage() {
   const [streamsDropdownOpen, setStreamsDropdownOpen] = useState(false)
   const [hoveredPhaseKey, setHoveredPhaseKey] = useState<string | null>(null)
   const [hoveredCellDate, setHoveredCellDate] = useState<string | null>(null)
+  const [unscheduledSearch, setUnscheduledSearch] = useState("")
+  const [unscheduledViewMode, setUnscheduledViewMode] = useState<"list" | "squad">("list")
+  const [collapsedUnscheduledSquads, setCollapsedUnscheduledSquads] = useState<Record<string, boolean>>({})
   const viewDropdownRef = useRef<HTMLDivElement>(null)
   const streamsDropdownRef = useRef<HTMLDivElement>(null)
   const calendarRef = useRef<HTMLDivElement>(null)
@@ -1346,6 +1391,36 @@ export default function DesignerPlannerPage() {
     () => activeTasks.filter(isTaskUnscheduled),
     [activeTasks],
   )
+
+  const filteredUnscheduledTasks = useMemo(() => {
+    const q = unscheduledSearch.trim().toLowerCase()
+    if (!q) return unscheduledTasks
+    return unscheduledTasks.filter((task) => {
+      const haystacks = [
+        getRequestDisplayTitle(task),
+        task.title,
+        task.squad_name,
+        task.preferred_squad,
+        task.assigned_designer,
+        task.ux_owner,
+        task.request_id,
+      ]
+      return haystacks.some((val) => String(val || "").toLowerCase().includes(q))
+    })
+  }, [unscheduledTasks, unscheduledSearch])
+
+  const unscheduledBySquad = useMemo(() => {
+    const groups = new Map<string, UXRequest[]>()
+    filteredUnscheduledTasks.forEach((task) => {
+      const squad = String(task.squad_name || task.preferred_squad || "Chưa gán Squad").trim() || "Chưa gán Squad"
+      const list = groups.get(squad)
+      if (list) list.push(task)
+      else groups.set(squad, [task])
+    })
+    return Array.from(groups.entries())
+      .map(([squad, tasks]) => ({ squad, tasks }))
+      .sort((a, b) => b.tasks.length - a.tasks.length || a.squad.localeCompare(b.squad, "vi"))
+  }, [filteredUnscheduledTasks])
 
   const relevantNotifications = useMemo(() => {
     return notifications.filter((notification) => {
@@ -3225,87 +3300,110 @@ export default function DesignerPlannerPage() {
             {/* Right Column: Task Sidebar (Chiếm 1 phần = 33.33%) */}
             <aside
               style={calendarHeight ? { maxHeight: `${calendarHeight}px`, height: `${calendarHeight}px` } : undefined}
-              className="lg:col-span-1 relative min-w-0 border-t lg:border-t-0 lg:border-l border-slate-200/80 bg-slate-50/40 flex flex-col"
+              className="lg:col-span-1 relative min-w-0 border-t lg:border-t-0 lg:border-l border-slate-200/80 bg-slate-50/50 flex flex-col"
             >
               <div className="lg:absolute lg:inset-0 lg:overflow-y-auto divide-y divide-slate-200/80 flex flex-col">
                 {/* 1. Ưu tiên cao trong tuần */}
-                <div className="p-4 sm:p-5 flex flex-col">
-                  <div className="mb-3 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="flex h-5 w-5 items-center justify-center rounded-lg bg-rose-50 text-rose-600 ring-1 ring-rose-200/60">
-                        <Flag className="h-3 w-3 fill-rose-500/20" />
+                {priorityThisWeek.length === 0 ? (
+                  <div className="px-4 py-2.5 bg-white/70 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="flex h-5 w-5 items-center justify-center rounded-md bg-rose-50 text-rose-500 ring-1 ring-rose-200/60 shrink-0">
+                        <Flag className="h-3 w-3 fill-rose-500/15" />
                       </span>
-                      <h3 className="text-xs font-bold text-slate-900">
+                      <span className="text-xs font-bold text-slate-800 truncate">
                         Ưu tiên cao trong tuần
-                      </h3>
+                      </span>
                     </div>
-                    <Badge variant={priorityThisWeek.length > 0 ? "destructive" : "secondary"} size="xs">
-                      {priorityThisWeek.length}
-                    </Badge>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+                        <span>Không có task khẩn</span>
+                      </span>
+                      <Badge variant="secondary" size="xs">0</Badge>
+                    </div>
                   </div>
-                  <div className="space-y-2">
-                    {priorityThisWeek.length === 0 ? (
-                      <div className="flex items-center gap-2.5 rounded-xl border border-dashed border-slate-200/80 bg-slate-50/50 px-3.5 py-3 text-xs text-slate-500">
-                        <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
-                        <span className="text-[12px] font-medium text-slate-600">Không có bài toán khẩn cấp trong tuần</span>
+                ) : (
+                  <div className="p-4 flex flex-col">
+                    <div className="mb-2.5 flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="flex h-5 w-5 items-center justify-center rounded-md bg-rose-50 text-rose-600 ring-1 ring-rose-200/60">
+                          <Flag className="h-3 w-3 fill-rose-500/20" />
+                        </span>
+                        <h3 className="text-xs font-bold text-slate-900">
+                          Ưu tiên cao trong tuần
+                        </h3>
                       </div>
-                    ) : priorityThisWeek.map((task, idx) => {
-                      const taskDate = formatShortDate(getTaskDateForWeek(task))
-                      const designers = Array.from(new Set([task.assigned_designer, task.ux_owner].filter(Boolean) as string[])).filter(
-                        (d) => d && d !== "Chưa phân công" && d !== "unassigned"
-                      )
+                      <Badge variant="destructive" size="xs">
+                        {priorityThisWeek.length}
+                      </Badge>
+                    </div>
+                    <div className="rounded-xl border border-rose-200/75 bg-white divide-y divide-rose-100/80 overflow-hidden shadow-2xs">
+                      {priorityThisWeek.map((task, idx) => {
+                        const taskDate = formatCompactDate(getTaskDateForWeek(task))
+                        const designers = Array.from(new Set([task.assigned_designer, task.ux_owner].filter(Boolean) as string[])).filter(
+                          (d) => d && d !== "Chưa phân công" && d !== "unassigned"
+                        )
+                        const statusText = task.status || "Đang thực hiện"
+                        const statusCfg = getStatusConfig(statusText)
+                        const squadText = String(task.squad_name || task.preferred_squad || "").trim()
+                        const isDragging = draggedTask?.request_id === task.request_id
+                        const isSyncing = pendingSyncTaskIds.has(task.request_id)
 
-                      const isDragging = draggedTask?.request_id === task.request_id
-                      const isSyncing = pendingSyncTaskIds.has(task.request_id)
-
-                      return (
-                        <div
-                          key={task.request_id || `priority-${idx}`}
-                          draggable={true}
-                          onDragStart={(e) => {
-                            e.dataTransfer.setData("application/json", JSON.stringify({ requestId: task.request_id }))
-                            e.dataTransfer.effectAllowed = "move"
-                            setDraggedTask(task)
-                          }}
-                          onDragEnd={() => {
-                            setDraggedTask(null)
-                            setDragOverDate(null)
-                          }}
-                          onClick={() => openTask(task.request_id)}
-                          className={cn(
-                            "group relative flex flex-col gap-2 rounded-xl border border-slate-200/90 border-l-[3.5px] border-l-rose-500 bg-white p-3 text-left shadow-2xs hover:border-slate-300 hover:border-l-rose-600 hover:shadow-xs transition-all cursor-grab active:cursor-grabbing select-none",
-                            isDragging && "opacity-40 scale-95 border-dashed border-rose-400 bg-rose-50/40",
-                            isSyncing && "border-blue-400 bg-blue-50/70"
-                          )}
-                        >
-                          <div className="flex items-start justify-between gap-1.5">
-                            <h4 className="text-xs sm:text-[13px] font-semibold text-slate-900 tracking-tight leading-snug line-clamp-2 group-hover:text-blue-600 transition-colors">
-                              {getRequestDisplayTitle(task)}
-                            </h4>
-                            {isSyncing && (
-                              <RefreshCw className="h-3.5 w-3.5 animate-spin text-blue-600 shrink-0 mt-0.5" />
+                        return (
+                          <div
+                            key={task.request_id || `priority-${idx}`}
+                            draggable={true}
+                            onDragStart={(e) => {
+                              e.dataTransfer.setData("application/json", JSON.stringify({ requestId: task.request_id }))
+                              e.dataTransfer.effectAllowed = "move"
+                              setDraggedTask(task)
+                            }}
+                            onDragEnd={() => {
+                              setDraggedTask(null)
+                              setDragOverDate(null)
+                            }}
+                            onClick={() => openTask(task.request_id)}
+                            className={cn(
+                              "group relative flex flex-col gap-1.5 px-3 py-2.5 text-left hover:bg-rose-50/40 transition-colors cursor-grab active:cursor-grabbing select-none",
+                              isDragging && "opacity-40 bg-rose-50/40",
+                              isSyncing && "bg-blue-50/70"
                             )}
-                          </div>
-                          <div className="flex items-center justify-between gap-2 pt-0.5 text-xs text-slate-500">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <StatusPill status={task.status} size="xs" />
-                              {task.squad_name && (
-                                <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-slate-400 font-medium truncate max-w-[110px]" title={task.squad_name}>
-                                  <MapPin className="h-2.5 w-2.5 text-slate-400 shrink-0" />
-                                  <span className="truncate">{task.squad_name}</span>
-                                </span>
-                              )}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-start gap-2 min-w-0 flex-1">
+                                <span className="mt-1.5 h-2 w-2 rounded-full bg-rose-500 shrink-0" />
+                                <h4 className="text-[12.5px] font-semibold text-slate-900 tracking-tight leading-snug line-clamp-2 group-hover:text-rose-700 transition-colors">
+                                  {getRequestDisplayTitle(task)}
+                                </h4>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {isSyncing && (
+                                  <RefreshCw className="h-3.5 w-3.5 animate-spin text-blue-600 shrink-0" />
+                                )}
+                                {taskDate && (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-600 bg-rose-50/80 px-1.5 py-0.5 rounded-md border border-rose-200/50 tabular-nums">
+                                    <Clock3 className="h-2.5 w-2.5 text-rose-500" />
+                                    <span>{taskDate}</span>
+                                  </span>
+                                )}
+                              </div>
                             </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              {taskDate && (
-                                <span className="flex items-center gap-1 text-[11px] font-medium text-rose-600 bg-rose-50/80 px-1.5 py-0.5 rounded-md border border-rose-200/50">
-                                  <Clock3 className="h-3 w-3 text-rose-500" />
-                                  <span>{taskDate}</span>
-                                </span>
-                              )}
+                            <div className="pl-4 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className={cn("h-1.5 w-1.5 rounded-full shrink-0", statusCfg.dotColor)} />
+                                <span className="truncate font-medium text-slate-600">{statusText}</span>
+                                {squadText && (
+                                  <>
+                                    <span className="text-slate-300">·</span>
+                                    <span className="truncate text-slate-500 max-w-[110px]" title={squadText}>
+                                      {squadText}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
                               {designers.length > 0 && (
                                 <div className="flex -space-x-1.5 overflow-hidden shrink-0">
-                                  {designers.map((d) => (
+                                  {designers.slice(0, 2).map((d) => (
                                     <Tooltip key={d} content={d} side="top">
                                       <div className="relative inline-block ring-2 ring-white rounded-full">
                                         <UserAvatar name={d} size="xs" />
@@ -3316,15 +3414,15 @@ export default function DesignerPlannerPage() {
                               )}
                             </div>
                           </div>
-                        </div>
-                      )
-                    })}
+                        )
+                      })}
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {/* 2. Task hôm nay / Ngày đang chọn */}
-                <div className="p-4 sm:p-5 flex flex-col">
-                  <div className="flex items-start justify-between gap-3 mb-3">
+                <div className="p-4 flex flex-col">
+                  <div className="flex items-center justify-between gap-3 mb-2.5">
                     <div>
                       <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                         {selectedDate === todayYMD ? "Task hôm nay" : "Ngày đang chọn"}
@@ -3334,8 +3432,13 @@ export default function DesignerPlannerPage() {
                         {selectedDateLabel}
                       </h3>
                     </div>
+                    {selectedEntries.length > 0 && (
+                      <Badge variant="info" size="xs">
+                        {selectedEntries.length}
+                      </Badge>
+                    )}
                   </div>
-                  <div className="space-y-3">
+                  <div className="space-y-2.5">
                     {selectedEntries.length === 0 ? (
                       <EmptyState10
                         title="Chưa có lịch trong ngày này"
@@ -3346,7 +3449,7 @@ export default function DesignerPlannerPage() {
                       <>
                         {/* Subgroup: Lịch họp & Sự kiện */}
                         {meetingEntries.length > 0 && (
-                          <div className="space-y-2">
+                          <div className="space-y-1.5">
                             <div className="flex items-center justify-between pt-0.5 pb-0.5">
                               <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
                                 <Video className="h-3 w-3 text-purple-600" />
@@ -3363,25 +3466,34 @@ export default function DesignerPlannerPage() {
                                 <div
                                   key={entry.id || `meeting-entry-${entry.date || selectedDate}-${idx}`}
                                   onClick={() => entry.request ? openTask(entry.request.request_id) : setDetailEntry(entry)}
-                                  className="group relative flex flex-col gap-2 rounded-xl border border-slate-200/90 border-l-[3.5px] border-l-purple-500 bg-white p-3 text-left shadow-2xs hover:border-purple-300 hover:shadow-xs transition-all cursor-pointer"
+                                  className="group relative flex flex-col gap-1.5 rounded-xl border border-slate-200/80 bg-white px-3 py-2.5 text-left shadow-2xs hover:border-purple-300 hover:shadow-xs transition-all cursor-pointer"
                                 >
                                   <div className="flex items-start justify-between gap-2">
-                                    <h4 className="text-xs sm:text-[13px] font-semibold text-slate-900 tracking-tight leading-snug line-clamp-2 group-hover:text-purple-600 transition-colors">
-                                      {entry.title}
-                                    </h4>
+                                    <div className="flex items-start gap-2 min-w-0 flex-1">
+                                      <span
+                                        className={cn(
+                                          "mt-1.5 h-2 w-2 rounded-full shrink-0",
+                                          !entry.accentColor && (entry.type === "meeting" ? "bg-purple-500" : "bg-rose-500")
+                                        )}
+                                        style={entry.accentColor ? { backgroundColor: entry.accentColor } : undefined}
+                                      />
+                                      <h4 className="text-[12.5px] font-semibold text-slate-900 tracking-tight leading-snug line-clamp-2 group-hover:text-purple-700 transition-colors">
+                                        {entry.title}
+                                      </h4>
+                                    </div>
                                     {entry.time && (
-                                      <span className="flex items-center gap-1 text-[11px] font-semibold text-purple-700 bg-purple-50 px-1.5 py-0.5 rounded border border-purple-200/60 shrink-0">
+                                      <span className="flex items-center gap-1 text-[11px] font-semibold text-purple-700 bg-purple-50 px-1.5 py-0.5 rounded-md border border-purple-200/60 shrink-0 tabular-nums">
                                         <Clock3 className="h-3 w-3 text-purple-500 shrink-0" />
                                         <span>{entry.time}</span>
                                       </span>
                                     )}
                                   </div>
 
-                                  <div className="flex items-center justify-between gap-2 pt-0.5 text-xs text-slate-500">
+                                  <div className="pl-4 flex items-center justify-between gap-2 text-[11px] text-slate-500">
                                     <div className="flex items-center gap-2 min-w-0">
                                       <span
                                         className={cn(
-                                          "inline-flex items-center rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold border",
+                                          "inline-flex items-center rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold border shrink-0",
                                           entry.accentColor
                                             ? ""
                                             : entry.type === "meeting"
@@ -3440,9 +3552,9 @@ export default function DesignerPlannerPage() {
 
                         {/* Subgroup: Nhiệm vụ & Deadline */}
                         {taskEntries.length > 0 && (
-                          <div className="space-y-2">
+                          <div className="space-y-1.5">
                             {meetingEntries.length > 0 && (
-                              <div className="flex items-center justify-between pt-2 pb-0.5">
+                              <div className="flex items-center justify-between pt-1.5 pb-0.5">
                                 <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
                                   <CalendarDays className="h-3 w-3 text-blue-600" />
                                   Nhiệm vụ & Deadline
@@ -3452,22 +3564,43 @@ export default function DesignerPlannerPage() {
                             )}
                             {taskEntries.map((entry, idx) => {
                               const isDeadline = entry.type === "deadline"
-                              const borderAccentClass = isDeadline ? "border-l-amber-500" : "border-l-blue-500"
+                              const dotClass = isDeadline ? "bg-rose-500" : "bg-indigo-500"
+                              const hoverBorderClass = isDeadline ? "hover:border-rose-300" : "hover:border-indigo-300"
                               const attendees = entry.attendees || []
+                              const resolvedDesigners = Array.from(
+                                new Set(
+                                  [entry.designer, entry.request?.assigned_designer, entry.request?.ux_owner].filter(
+                                    (d): d is string => Boolean(d && d !== "Chưa phân công" && d !== "unassigned"),
+                                  ),
+                                ),
+                              )
+                              const contextLabel = String(
+                                entry.request?.squad_name ||
+                                  entry.request?.preferred_squad ||
+                                  entry.request?.product_name ||
+                                  entry.request?.product ||
+                                  "",
+                              ).trim()
 
                               return (
                                 <div
                                   key={entry.id || `task-entry-${entry.date || selectedDate}-${idx}`}
                                   onClick={() => entry.request ? openTask(entry.request.request_id) : setDetailEntry(entry)}
                                   className={cn(
-                                    "group relative flex flex-col gap-2 rounded-xl border border-slate-200/90 border-l-[3.5px] bg-white p-3 text-left shadow-2xs hover:border-slate-300 hover:shadow-xs transition-all cursor-pointer",
-                                    borderAccentClass
+                                    "group relative flex flex-col gap-1.5 rounded-xl border border-slate-200/80 bg-white px-3 py-2.5 text-left shadow-2xs hover:shadow-xs transition-all cursor-pointer",
+                                    hoverBorderClass
                                   )}
                                 >
                                   <div className="flex items-start justify-between gap-2">
-                                    <h4 className="text-xs sm:text-[13px] font-semibold text-slate-900 tracking-tight leading-snug line-clamp-2 group-hover:text-blue-600 transition-colors">
-                                      {entry.title}
-                                    </h4>
+                                    <div className="flex items-start gap-2 min-w-0 flex-1">
+                                      <span
+                                        className={cn("mt-1.5 h-2 w-2 rounded-full shrink-0", !entry.accentColor && dotClass)}
+                                        style={entry.accentColor ? { backgroundColor: entry.accentColor } : undefined}
+                                      />
+                                      <h4 className="text-[12.5px] font-semibold text-slate-900 tracking-tight leading-snug line-clamp-2 group-hover:text-blue-600 transition-colors">
+                                        {entry.title}
+                                      </h4>
+                                    </div>
                                     {entry.request && entry.type === "planned" && (
                                       <button
                                         type="button"
@@ -3475,39 +3608,41 @@ export default function DesignerPlannerPage() {
                                           e.stopPropagation()
                                           openSchedule(entry.request!, selectedDate)
                                         }}
-                                        className="text-[10.5px] font-semibold text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100/80 px-2 py-0.5 rounded-md border border-blue-200/60 shrink-0 transition-colors"
+                                        className="text-[10.5px] font-semibold text-indigo-600 hover:text-indigo-700 bg-indigo-50/80 hover:bg-indigo-100/80 px-2 py-0.5 rounded-md border border-indigo-200/60 shrink-0 transition-colors"
                                       >
                                         Đổi ngày
                                       </button>
                                     )}
                                   </div>
 
-                                  <div className="flex items-center justify-between gap-2 pt-0.5 text-xs text-slate-500">
-                                    <div className="flex items-center gap-2 min-w-0">
+                                  <div className="pl-4 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                                    <div className="flex items-center gap-1.5 min-w-0">
                                       <span
                                         className={cn(
-                                          "inline-flex items-center rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold border",
+                                          "inline-flex items-center rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold border shrink-0",
                                           entry.accentColor
                                             ? ""
                                             : isDeadline
-                                              ? "bg-amber-50 text-amber-700 border-amber-200/60"
-                                              : "bg-blue-50 text-blue-700 border-blue-200/60"
+                                              ? "bg-rose-50 text-rose-700 border-rose-200/70"
+                                              : "bg-indigo-50 text-indigo-700 border-indigo-200/70"
                                         )}
                                         style={entry.accentColor ? { backgroundColor: colorWithAlpha(entry.accentColor, "15"), color: entry.accentColor, borderColor: colorWithAlpha(entry.accentColor, "40") } : undefined}
                                       >
                                         {entry.label}
                                       </span>
-                                      {entry.request?.product_name && (
-                                        <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-slate-400 font-medium truncate max-w-[110px]" title={entry.request.product_name}>
-                                          <MapPin className="h-2.5 w-2.5 text-slate-400 shrink-0" />
-                                          <span className="truncate">{entry.request.product_name}</span>
-                                        </span>
+                                      {contextLabel && (
+                                        <>
+                                          <span className="text-slate-300">·</span>
+                                          <span className="truncate text-slate-500 max-w-[120px]" title={contextLabel}>
+                                            {contextLabel}
+                                          </span>
+                                        </>
                                       )}
                                     </div>
 
                                     <div className="flex items-center gap-2 shrink-0">
                                       {entry.time && (
-                                        <span className="flex items-center gap-1 text-[11px] font-medium text-slate-500">
+                                        <span className="flex items-center gap-1 text-[11px] font-medium text-slate-500 tabular-nums">
                                           <Clock3 className="h-3 w-3 text-slate-400 shrink-0" />
                                           <span>{entry.time}</span>
                                         </span>
@@ -3525,13 +3660,15 @@ export default function DesignerPlannerPage() {
                                             )
                                           })}
                                         </div>
-                                      ) : entry.designer ? (
+                                      ) : resolvedDesigners.length > 0 ? (
                                         <div className="flex -space-x-1.5 overflow-hidden shrink-0">
-                                          <Tooltip content={entry.designer} side="top">
-                                            <div className="relative inline-block ring-2 ring-white rounded-full">
-                                              <UserAvatar name={entry.designer} size="xs" />
-                                            </div>
-                                          </Tooltip>
+                                          {resolvedDesigners.slice(0, 2).map((d) => (
+                                            <Tooltip key={d} content={d} side="top">
+                                              <div className="relative inline-block ring-2 ring-white rounded-full">
+                                                <UserAvatar name={d} size="xs" />
+                                              </div>
+                                            </Tooltip>
+                                          ))}
                                         </div>
                                       ) : null}
                                     </div>
@@ -3547,31 +3684,94 @@ export default function DesignerPlannerPage() {
                 </div>
 
                 {/* 3. Chưa xếp lịch */}
-                <div className="p-4 sm:p-5 flex flex-col">
-                  <div className="mb-3 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="flex h-5 w-5 items-center justify-center rounded-lg bg-amber-50 text-amber-600 ring-1 ring-amber-200/60">
+                <div className="p-4 flex flex-col">
+                  <div className="mb-2.5 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="flex h-5 w-5 items-center justify-center rounded-md bg-amber-50 text-amber-600 ring-1 ring-amber-200/60 shrink-0">
                         <Clock3 className="h-3 w-3" />
                       </span>
-                      <h3 className="text-xs font-bold text-slate-900">
+                      <h3 className="text-xs font-bold text-slate-900 truncate">
                         Chưa xếp lịch
                       </h3>
+                      <Badge variant={unscheduledTasks.length > 0 ? "warning" : "secondary"} size="xs">
+                        {unscheduledSearch.trim()
+                          ? `${filteredUnscheduledTasks.length}/${unscheduledTasks.length}`
+                          : unscheduledTasks.length}
+                      </Badge>
                     </div>
-                    <Badge variant={unscheduledTasks.length > 0 ? "warning" : "secondary"} size="xs">
-                      {unscheduledTasks.length}
-                    </Badge>
-                  </div>
-                  <div className="space-y-2">
-                    {unscheduledTasks.length === 0 ? (
-                      <div className="flex items-center gap-2.5 rounded-xl border border-dashed border-slate-200/80 bg-slate-50/50 px-3.5 py-3 text-xs text-slate-500">
-                        <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
-                        <span className="text-[12px] font-medium text-slate-600">Tất cả công việc đã có kế hoạch xếp lịch</span>
+                    {unscheduledTasks.length > 0 && (
+                      <div className="bg-slate-200/60 p-0.5 rounded-lg flex items-center gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setUnscheduledViewMode("list")}
+                          title="Xem dạng danh sách"
+                          className={cn(
+                            "inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer",
+                            unscheduledViewMode === "list"
+                              ? "bg-white text-slate-900 shadow-2xs"
+                              : "text-slate-500 hover:text-slate-800"
+                          )}
+                        >
+                          <List className="h-3 w-3" />
+                          <span>Tất cả</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setUnscheduledViewMode("squad")}
+                          title="Gom nhóm theo Squad"
+                          className={cn(
+                            "inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer",
+                            unscheduledViewMode === "squad"
+                              ? "bg-white text-slate-900 shadow-2xs"
+                              : "text-slate-500 hover:text-slate-800"
+                          )}
+                        >
+                          <Layers className="h-3 w-3" />
+                          <span>Squad</span>
+                        </button>
                       </div>
-                    ) : unscheduledTasks.map((task, idx) => {
+                    )}
+                  </div>
+
+                  {unscheduledTasks.length > 5 && (
+                    <div className="mb-2.5 flex items-center h-8 rounded-lg bg-white border border-slate-200/80 focus-within:border-slate-400 px-2.5 gap-1.5 shadow-2xs transition-colors">
+                      <Search className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                      <input
+                        type="text"
+                        value={unscheduledSearch}
+                        onChange={(e) => setUnscheduledSearch(e.target.value)}
+                        placeholder="Tìm task, squad, designer..."
+                        className="w-full bg-transparent text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none"
+                      />
+                      {unscheduledSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setUnscheduledSearch("")}
+                          title="Xóa tìm kiếm"
+                          className="text-slate-400 hover:text-slate-700 p-0.5 rounded cursor-pointer"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {(() => {
+                    const renderUnscheduledRow = (task: UXRequest, idx: number, hideSquad = false) => {
                       const designers = Array.from(new Set([task.assigned_designer, task.ux_owner].filter(Boolean) as string[])).filter(
                         (d) => d && d !== "Chưa phân công" && d !== "unassigned"
                       )
-
+                      const statusText = task.status || "Chưa cập nhật"
+                      const statusCfg = getStatusConfig(statusText)
+                      const squadText = String(task.squad_name || task.preferred_squad || "").trim()
+                      const rawDate = task.submitted_at || task.expected_deadline
+                      const dateText = formatCompactDate(rawDate)
+                      const isStale = Boolean(task.submitted_at && isDateOlderThanDays(task.submitted_at, 7))
+                      const dateTitle = task.submitted_at
+                        ? `Tiếp nhận: ${formatShortDate(task.submitted_at)}`
+                        : task.expected_deadline
+                          ? `Hạn cam kết: ${formatShortDate(task.expected_deadline)}`
+                          : undefined
                       const isDragging = draggedTask?.request_id === task.request_id
                       const isSyncing = pendingSyncTaskIds.has(task.request_id)
 
@@ -3588,64 +3788,30 @@ export default function DesignerPlannerPage() {
                             setDraggedTask(null)
                             setDragOverDate(null)
                           }}
+                          onClick={() => openTask(task.request_id)}
                           className={cn(
-                            "group relative flex flex-col gap-2 rounded-xl border border-slate-200/90 border-l-[3.5px] border-l-amber-400 bg-white p-3 text-left shadow-2xs hover:border-slate-300 hover:border-l-amber-500 hover:shadow-xs transition-all cursor-grab active:cursor-grabbing select-none",
-                            isDragging && "opacity-40 scale-95 border-dashed border-amber-400 bg-amber-50/40",
-                            isSyncing && "border-blue-400 bg-blue-50/70"
+                            "group relative flex flex-col gap-1 px-2.5 py-2 text-left hover:bg-slate-50/90 transition-colors cursor-grab active:cursor-grabbing select-none",
+                            isDragging && "opacity-40 bg-blue-50/40",
+                            isSyncing && "bg-blue-50/70"
                           )}
                         >
                           <div className="flex items-center justify-between gap-1.5 min-w-0">
                             <div className="flex items-center gap-1.5 min-w-0 flex-1">
                               <GripVertical className="h-3.5 w-3.5 text-slate-300 group-hover:text-slate-500 shrink-0 transition-colors" />
                               <h4
-                                onClick={() => openTask(task.request_id)}
-                                className="text-xs sm:text-[13px] font-semibold text-slate-900 tracking-tight leading-snug truncate hover:text-blue-600 transition-colors cursor-pointer"
+                                className="text-[12.5px] font-semibold text-slate-900 tracking-tight leading-snug truncate group-hover:text-blue-600 transition-colors"
                                 title={task.title}
                               >
                                 {getRequestDisplayTitle(task)}
                               </h4>
                             </div>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                handleInitiateSchedule(task, selectedDate)
-                              }}
-                              title={`Xếp lịch vào ngày ${selectedDate}`}
-                              className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100/80 px-2 py-0.5 rounded-md border border-blue-200/60 shrink-0"
-                            >
-                              <Plus className="h-3 w-3" />
-                              <span>Lên lịch</span>
-                            </button>
-                            {isSyncing && (
-                              <RefreshCw className="h-3 w-3 animate-spin text-blue-600 shrink-0 ml-1" />
-                            )}
-                          </div>
-                          <div className="flex items-center justify-between gap-2 pt-0.5 text-xs text-slate-500">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <StatusPill status={task.status} size="xs" />
-                              {task.squad_name && (
-                                <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-slate-400 font-medium truncate max-w-[110px]" title={task.squad_name}>
-                                  <MapPin className="h-2.5 w-2.5 text-slate-400 shrink-0" />
-                                  <span className="truncate">{task.squad_name}</span>
-                                </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {isSyncing && (
+                                <RefreshCw className="h-3 w-3 animate-spin text-blue-600 shrink-0" />
                               )}
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              {task.submitted_at ? (
-                                <span className="flex items-center gap-1 text-[11px] text-slate-400 font-medium shrink-0" title="Thời gian tiếp nhận">
-                                  <Calendar className="h-3 w-3 text-slate-400 shrink-0" />
-                                  <span>{formatShortDate(task.submitted_at)}</span>
-                                </span>
-                              ) : task.expected_deadline ? (
-                                <span className="flex items-center gap-1 text-[11px] text-slate-400 font-medium shrink-0" title="Hạn chót cam kết">
-                                  <Clock3 className="h-3 w-3 text-slate-400 shrink-0" />
-                                  <span>{formatShortDate(task.expected_deadline)}</span>
-                                </span>
-                              ) : null}
                               {designers.length > 0 && (
                                 <div className="flex -space-x-1.5 overflow-hidden shrink-0">
-                                  {designers.map((d) => (
+                                  {designers.slice(0, 2).map((d) => (
                                     <Tooltip key={d} content={d} side="top">
                                       <div className="relative inline-block ring-2 ring-white rounded-full">
                                         <UserAvatar name={d} size="xs" />
@@ -3654,12 +3820,122 @@ export default function DesignerPlannerPage() {
                                   ))}
                                 </div>
                               )}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  handleInitiateSchedule(task, selectedDate)
+                                }}
+                                title={`Lên lịch vào ngày ${formatShortDate(selectedDate)}`}
+                                className="h-6 w-6 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50 border border-transparent hover:border-blue-200/60 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                              >
+                                <CalendarPlus className="h-3.5 w-3.5" />
+                              </button>
                             </div>
+                          </div>
+
+                          <div className="pl-5 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className={cn("h-1.5 w-1.5 rounded-full shrink-0", statusCfg.dotColor)} />
+                              <span className="truncate text-slate-600 font-medium">{statusText}</span>
+                              {!hideSquad && squadText && (
+                                <>
+                                  <span className="text-slate-300">·</span>
+                                  <span className="truncate text-slate-500 max-w-[110px]" title={squadText}>
+                                    {squadText}
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                            {dateText && (
+                              <span
+                                title={dateTitle}
+                                className={cn(
+                                  "shrink-0 tabular-nums",
+                                  isStale ? "text-amber-600 font-medium" : "text-slate-400"
+                                )}
+                              >
+                                {dateText}
+                              </span>
+                            )}
                           </div>
                         </div>
                       )
-                    })}
-                  </div>
+                    }
+
+                    if (unscheduledTasks.length === 0) {
+                      return (
+                        <div className="flex items-center gap-2 rounded-xl border border-dashed border-slate-200/80 bg-white/60 px-3 py-2.5 text-xs text-slate-500">
+                          <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
+                          <span className="text-[12px] font-medium text-slate-600">Tất cả công việc đã có kế hoạch xếp lịch</span>
+                        </div>
+                      )
+                    }
+
+                    if (filteredUnscheduledTasks.length === 0) {
+                      return (
+                        <div className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-slate-200/80 bg-white/70 px-3 py-2.5 text-xs text-slate-500">
+                          <span className="truncate">Không tìm thấy task phù hợp.</span>
+                          <button
+                            type="button"
+                            onClick={() => setUnscheduledSearch("")}
+                            className="text-blue-600 hover:text-blue-700 font-semibold shrink-0 cursor-pointer"
+                          >
+                            Xóa bộ lọc
+                          </button>
+                        </div>
+                      )
+                    }
+
+                    if (unscheduledViewMode === "squad") {
+                      return (
+                        <div className="space-y-2.5">
+                          {unscheduledBySquad.map((group) => {
+                            const isCollapsed = Boolean(collapsedUnscheduledSquads[group.squad])
+                            return (
+                              <div key={group.squad} className="space-y-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCollapsedUnscheduledSquads((prev) => ({
+                                      ...prev,
+                                      [group.squad]: !prev[group.squad],
+                                    }))
+                                  }
+                                  className="w-full flex items-center justify-between gap-2 px-1 py-0.5 text-left group/hdr cursor-pointer"
+                                >
+                                  <span className="flex items-center gap-1.5 min-w-0">
+                                    {isCollapsed ? (
+                                      <ChevronRight className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                                    ) : (
+                                      <ChevronDown className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                                    )}
+                                    <span className="text-[11.5px] font-semibold text-slate-700 group-hover/hdr:text-slate-950 truncate">
+                                      {group.squad}
+                                    </span>
+                                  </span>
+                                  <Badge variant="secondary" size="xs">
+                                    {group.tasks.length}
+                                  </Badge>
+                                </button>
+                                {!isCollapsed && (
+                                  <div className="rounded-xl border border-slate-200/80 bg-white divide-y divide-slate-100 overflow-hidden shadow-2xs">
+                                    {group.tasks.map((task, idx) => renderUnscheduledRow(task, idx, true))}
+                                  </div>
+                                )}
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )
+                    }
+
+                    return (
+                      <div className="rounded-xl border border-slate-200/80 bg-white divide-y divide-slate-100 overflow-hidden shadow-2xs">
+                        {filteredUnscheduledTasks.map((task, idx) => renderUnscheduledRow(task, idx, false))}
+                      </div>
+                    )
+                  })()}
                 </div>
               </div>
             </aside>

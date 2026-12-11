@@ -4,6 +4,7 @@ export const VALID_PAGES = [
   "create",
   "test",
   "compressor",
+  "knowledge",
   "manage",
   "ia",
   "calendar",

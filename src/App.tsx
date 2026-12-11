@@ -65,6 +65,7 @@ const loadTrackRequestPage = () => importWithChunkRecovery(() => import("./pages
 const loadQuanLyPage = () => importWithChunkRecovery(() => import("./pages/QuanLyPage"))
 const loadTestAssessmentPage = () => importWithChunkRecovery(() => import("./pages/TestAssessmentPage"))
 const loadImageCompressorPage = () => importWithChunkRecovery(() => import("./pages/ImageCompressorPage"))
+const loadKnowledgePage = () => importWithChunkRecovery(() => import("./pages/KnowledgePage"))
 const loadIAPage = () => importWithChunkRecovery(() => import("./pages/IAPage"))
 const loadCalendarPage = () => importWithChunkRecovery(() => import("./pages/DesignerPlannerPage"))
 const loadAIChatPage = () => importWithChunkRecovery(() => import("./pages/AIChatPage"))
@@ -75,6 +76,7 @@ const TrackRequestPage = lazy(loadTrackRequestPage)
 const QuanLyPage = lazy(loadQuanLyPage)
 const TestAssessmentPage = lazy(loadTestAssessmentPage)
 const ImageCompressorPage = lazy(loadImageCompressorPage)
+const KnowledgePage = lazy(loadKnowledgePage)
 const IAPage = lazy(loadIAPage)
 const CalendarPage = lazy(loadCalendarPage)
 const AIChatPage = lazy(loadAIChatPage)
@@ -105,6 +107,9 @@ export const preloadPage = (targetPage: Page) => {
       break
     case "compressor":
       void loadImageCompressorPage().catch(() => {})
+      break
+    case "knowledge":
+      void loadKnowledgePage().catch(() => {})
       break
     case "ia":
       void loadIAPage().catch(() => {})
@@ -180,6 +185,7 @@ export default function App() {
     if (targetPage === "test") return true
     const navConfig = getRoleNavConfig()
     const visibility = navConfig[role] || DEFAULT_ROLE_NAV_CONFIG[role] || DEFAULT_ROLE_NAV_CONFIG.Designer
+    if (targetPage === "knowledge") return visibility.knowledge ?? true
     if (targetPage === "manage") return Boolean(visibility.manage)
     return Boolean(visibility[targetPage])
   }
@@ -245,6 +251,8 @@ export default function App() {
       test: "Khảo sát & Đánh giá năng lực UX — MB UX Request Portal",
 
       compressor: "Công cụ nén ảnh Client-side — MB UX Request Portal",
+
+      knowledge: "Knowledge Hub — MB UX Request Portal",
 
       ia: "Information Architecture — MB UX Request Portal",
 
@@ -427,6 +435,7 @@ export default function App() {
         hash === "create" ||
         hash === "test" ||
         hash === "compressor" ||
+        hash === "knowledge" ||
         hash === "ia" ||
         hash === "calendar" ||
         hash === "aichat"
@@ -617,6 +626,7 @@ export default function App() {
                         {page === "manage" && <QuanLyPage />}
                         {page === "test" && <TestAssessmentPage />}
                         {page === "compressor" && <ImageCompressorPage />}
+                        {page === "knowledge" && <KnowledgePage />}
                       </motion.div>
                     </AnimatePresence>
                   </ErrorBoundary>

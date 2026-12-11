@@ -35,6 +35,9 @@ export const PRODUCTION_SHEET_ID = "1gpe5W7whAMxIZLjsjVxEW23vcaa9ny0m9Qj327zKYzw
 export const ROOT_DRIVE_FOLDER_ID = "1wgVKMhejp5b4G8efjXoIXpFaxQjzK69g"
 export const ROOT_DRIVE_FOLDER_URL =
   "https://drive.google.com/drive/folders/1wgVKMhejp5b4G8efjXoIXpFaxQjzK69g?usp=sharing"
+export const KNOWLEDGE_DRIVE_FOLDER_ID = "1BATMPQ1yVcl6fL_C0TUDje-52yQ3E_4V"
+export const KNOWLEDGE_DRIVE_FOLDER_URL =
+  "https://drive.google.com/drive/folders/1BATMPQ1yVcl6fL_C0TUDje-52yQ3E_4V"
 
 export interface DriveFolderInfo {
   name: string
@@ -76,6 +79,12 @@ export const DRIVE_STORAGE_STRUCTURE = {
       key: "UX_Portal_Avatars",
       desc: "Ảnh đại diện nhân sự thuộc đội ngũ UX Team (.jpg, .png, .webp)",
       iconName: "User",
+    },
+    knowledgeHub: {
+      name: "06_Knowledge",
+      key: "UX_Knowledge_Hub",
+      desc: "Kho tri thức UX (Tài liệu Markdown, Canvas Flow, Media & Comments)",
+      iconName: "BookOpen",
     },
   },
 } as const

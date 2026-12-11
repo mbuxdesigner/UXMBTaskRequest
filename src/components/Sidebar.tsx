@@ -19,6 +19,7 @@ import {
   Calendar,
   Bot,
   Sparkles,
+  BookOpen,
 } from "lucide-react"
 import { getStoredSession, logoutTeamsSession, UserSession, startRolePreview, stopRolePreview } from "../services/otpAuthService"
 import { uploadAvatarToDrive } from "../services/googleSheetService"
@@ -40,7 +41,7 @@ import {
 } from "@/config/navVisibilityConfig"
 import { APP_CONTENT } from "@/config/content"
 
-export type Page = "overview" | "create" | "track" | "manage" | "test" | "compressor" | "ia" | "calendar" | "aichat"
+export type Page = "overview" | "create" | "track" | "manage" | "test" | "compressor" | "knowledge" | "ia" | "calendar" | "aichat"
 
 interface SidebarProps {
   currentPage: Page
@@ -283,7 +284,7 @@ export default function Sidebar({
   const canSwitchRoles = userRole === "Admin" || Boolean(session?.isImpersonating) || session?.originalRole === "Admin"
   const currentRoleVisibility = navConfig[userRole] || DEFAULT_ROLE_NAV_CONFIG[userRole] || DEFAULT_ROLE_NAV_CONFIG.Designer
   const hasPlatformItems = currentRoleVisibility.overview || currentRoleVisibility.track || currentRoleVisibility.create || (currentRoleVisibility.ia && canViewIa) || ((currentRoleVisibility.aichat ?? true) && canUseAi)
-  const hasResourceItems = Boolean(currentRoleVisibility.compressor) || (currentRoleVisibility.test ?? true) || isAdmin
+  const hasResourceItems = (currentRoleVisibility.knowledge ?? true) || Boolean(currentRoleVisibility.compressor) || (currentRoleVisibility.test ?? true) || isAdmin
 
   const renderSidebarContent = (isMobile = false) => {
     const collapsed = !isMobile && isCollapsed
@@ -610,6 +611,57 @@ export default function Sidebar({
               )}
 
               {navOrder.resources.map((itemKey) => {
+                if (itemKey === "knowledge" && (currentRoleVisibility.knowledge ?? true)) {
+                  const isActive = currentPage === "knowledge"
+                  const isHovered = hoveredNav === "knowledge"
+                  return (
+                    <button
+                      key="nav-knowledge"
+                      type="button"
+                      title={collapsed ? "Knowledge" : undefined}
+                      onClick={() => {
+                        onNavigate("knowledge")
+                        if (isMobile) setMobileOpen(false)
+                      }}
+                      onMouseEnter={() => {
+                        setHoveredNav("knowledge")
+                        preloadPage("knowledge")
+                      }}
+                      className={`relative isolate w-full flex items-center py-2 rounded-xl transition-colors text-left cursor-pointer group text-sm font-medium ${collapsed ? "justify-center px-0" : "justify-between px-3"} ${
+                        isActive ? "text-slate-900 font-semibold" : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      {isActive && (
+                        <motion.div
+                          layoutId={activeLayoutId}
+                          className="absolute inset-0 bg-[#E9EBEF] rounded-xl shadow-2xs -z-10"
+                          transition={springs.floating}
+                        />
+                      )}
+                      {isHovered && !isActive && (
+                        <motion.div
+                          layoutId={hoverLayoutId}
+                          className="absolute inset-0 bg-slate-200/50 rounded-xl -z-10"
+                          transition={springs.snappy}
+                        />
+                      )}
+                      {collapsed ? (
+                        <BookOpen className={`relative z-10 size-5 ${isActive ? "text-slate-900" : "text-slate-500"}`} />
+                      ) : (
+                        <>
+                          <div className="flex items-center gap-3 min-w-0 relative z-10">
+                            <span className={`w-2 h-2 rounded-full shrink-0 bg-violet-500 ${isActive ? "ring-2 ring-violet-200" : ""}`} />
+                            <span className="truncate text-slate-700 group-hover:text-slate-900">Knowledge</span>
+                          </div>
+                          <span className="px-1.5 py-0.2 rounded bg-violet-100 text-[10px] font-medium text-violet-700 relative z-10">
+                            Hub
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  )
+                }
+
                 if (itemKey === "compressor" && currentRoleVisibility.compressor) {
                   const isActive = currentPage === "compressor"
                   const isHovered = hoveredNav === "compressor"

@@ -8,6 +8,7 @@ export interface RoleNavVisibility {
   create: boolean
   test: boolean
   compressor: boolean
+  knowledge?: boolean
   manage: boolean
   invite: boolean
   ia: boolean
@@ -26,6 +27,7 @@ export const DEFAULT_ROLE_NAV_CONFIG: RoleNavConfig = {
     create: true,
     test: true,
     compressor: true,
+    knowledge: true,
     manage: true,
     invite: true,
     ia: true,
@@ -38,6 +40,7 @@ export const DEFAULT_ROLE_NAV_CONFIG: RoleNavConfig = {
     create: true,
     test: true,
     compressor: true,
+    knowledge: true,
     manage: false,
     invite: true,
     ia: true,
@@ -50,6 +53,7 @@ export const DEFAULT_ROLE_NAV_CONFIG: RoleNavConfig = {
     create: true,
     test: true,
     compressor: true,
+    knowledge: true,
     manage: false,
     invite: false,
     ia: true,
@@ -62,6 +66,7 @@ export const DEFAULT_ROLE_NAV_CONFIG: RoleNavConfig = {
     create: true,
     test: true,
     compressor: false,
+    knowledge: true,
     manage: false,
     invite: false,
     ia: true,
@@ -74,6 +79,7 @@ export const DEFAULT_ROLE_NAV_CONFIG: RoleNavConfig = {
     create: true,
     test: true,
     compressor: false,
+    knowledge: true,
     manage: false,
     invite: false,
     ia: true,
@@ -98,6 +104,7 @@ export function normalizeRoleNavConfig(raw: any): RoleNavConfig {
       create: roleData.create !== undefined ? roleData.create : defaults.create,
       test: role === "Admin" ? (roleData.test ?? true) : (roleData.test !== undefined ? roleData.test : defaults.test),
       compressor: role === "Admin" ? (roleData.compressor ?? true) : (roleData.compressor !== undefined ? roleData.compressor : defaults.compressor),
+      knowledge: roleData.knowledge !== undefined ? roleData.knowledge : (defaults.knowledge ?? true),
       invite: roleData.invite !== undefined ? roleData.invite : defaults.invite,
       manage: role === "Admin" ? (raw.Admin?.manage ?? true) : false,
       ia: roleData.ia !== undefined ? roleData.ia : defaults.ia,
@@ -125,7 +132,7 @@ export function getRoleNavConfig(): RoleNavConfig {
 }
 
 export type PlatformNavItemKey = "overview" | "track" | "calendar" | "aichat" | "create" | "ia"
-export type ResourceNavItemKey = "compressor" | "test" | "manage" | "invite"
+export type ResourceNavItemKey = "knowledge" | "compressor" | "test" | "manage" | "invite"
 export type NavItemKey = PlatformNavItemKey | ResourceNavItemKey
 
 export interface NavOrderConfig {
@@ -135,7 +142,7 @@ export interface NavOrderConfig {
 
 export const DEFAULT_NAV_ORDER: NavOrderConfig = {
   platform: ["calendar", "overview", "track", "aichat", "create", "ia"],
-  resources: ["compressor", "test", "manage", "invite"],
+  resources: ["knowledge", "compressor", "test", "manage", "invite"],
 }
 
 export const STORAGE_KEY_NAV_ORDER = "ux_portal_nav_order"
@@ -172,7 +179,7 @@ export function normalizeNavOrderConfig(order: any): NavOrderConfig {
   }
 
   // Resources
-  const validResourceKeys: ResourceNavItemKey[] = ["compressor", "test", "manage", "invite"]
+  const validResourceKeys: ResourceNavItemKey[] = ["knowledge", "compressor", "test", "manage", "invite"]
   let resources: ResourceNavItemKey[] = Array.isArray(order.resources) && order.resources.length > 0
     ? [...order.resources]
     : [...DEFAULT_NAV_ORDER.resources]

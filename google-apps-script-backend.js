@@ -51,6 +51,9 @@ const SHEET_AUDIT_LOGS = "AuditLogs";
 const ROOT_DRIVE_FOLDER_ID = "1wgVKMhejp5b4G8efjXoIXpFaxQjzK69g";
 const ROOT_DRIVE_FOLDER_URL =
   "https://drive.google.com/drive/folders/1wgVKMhejp5b4G8efjXoIXpFaxQjzK69g?usp=sharing";
+const KNOWLEDGE_DRIVE_FOLDER_ID = "1BATMPQ1yVcl6fL_C0TUDje-52yQ3E_4V";
+const KNOWLEDGE_DRIVE_FOLDER_URL =
+  "https://drive.google.com/drive/folders/1BATMPQ1yVcl6fL_C0TUDje-52yQ3E_4V";
 
 const DRIVE_FOLDER_TAXONOMY = {
   CHAT_HISTORY: {
@@ -104,6 +107,12 @@ const DRIVE_FOLDER_TAXONOMY = {
       "user_avatars",
       "05_User_Avatars",
     ],
+  },
+  KNOWLEDGE_HUB: {
+    folderName: "06_Knowledge",
+    description:
+      "Kho tri thức UX (Tài liệu Markdown, Canvas Flow, Media & Comments)",
+    aliases: ["UX_Knowledge_Hub", "knowledge", "06_Knowledge", "06_Knowledge_Hub"],
   },
 };
 
@@ -753,6 +762,29 @@ function doPost(e) {
       action === "get_drive_storage_info"
     ) {
       return initDriveFolderStructure();
+    }
+
+    // 16. ACTION: KNOWLEDGE HUB (100% GOOGLE DRIVE STORAGE: 06_Knowledge/)
+    if (action === "get_knowledge_index") {
+      return handleGetKnowledgeIndex(data);
+    }
+    if (action === "get_knowledge_item") {
+      return handleGetKnowledgeItem(data);
+    }
+    if (action === "save_knowledge_item") {
+      return handleSaveKnowledgeItem(data);
+    }
+    if (action === "delete_knowledge_item") {
+      return handleDeleteKnowledgeItem(data);
+    }
+    if (action === "add_knowledge_comment") {
+      return handleAddKnowledgeComment(data);
+    }
+    if (action === "delete_knowledge_comment") {
+      return handleDeleteKnowledgeComment(data);
+    }
+    if (action === "toggle_knowledge_comments_lock") {
+      return handleToggleKnowledgeCommentsLock(data);
     }
 
     return createJsonResponse({
@@ -4562,6 +4594,14 @@ function getTargetDriveFolder(folderKeyOrName) {
     }
   }
 
+  if (targetFolderName === "06_Knowledge" && KNOWLEDGE_DRIVE_FOLDER_ID) {
+    try {
+      return DriveApp.getFolderById(KNOWLEDGE_DRIVE_FOLDER_ID);
+    } catch (kErr) {
+      console.warn("Cannot access KNOWLEDGE_DRIVE_FOLDER_ID: " + kErr.toString());
+    }
+  }
+
   if (!targetFolderName && folderKeyOrName) {
     targetFolderName = String(folderKeyOrName).trim();
   }
@@ -4643,8 +4683,10 @@ function initDriveFolderStructure() {
       "│   └── Hình ảnh sự kiện, bằng chứng nghiệm thu, media timeline từ Planner & Lịch công tác (.jpg, .png, .webp)",
       "├── 04_Task_Attachments/",
       "│   └── Tài liệu brief đầu vào, file đính kèm, spec bài toán UX từ Request Form & Request Detail (.pdf, .xlsx, .zip...)",
-      "└── 05_User_Avatars/",
-      "    └── Ảnh đại diện cá nhân hóa của các thành viên trong đội ngũ UX Team (.jpg, .png, .webp)",
+      "├── 05_User_Avatars/",
+      "│   └── Ảnh đại diện cá nhân hóa của các thành viên trong đội ngũ UX Team (.jpg, .png, .webp)",
+      "└── 06_Knowledge/",
+      "    └── Kho tri thức UX: _index.json, articles/<id>.json, media/",
       "",
       "Lưu ý: Tất cả các thao tác upload từ Web App đều được định tuyến tự động vào đúng các thư mục trên.",
     ].join("\n");
@@ -6647,5 +6689,440 @@ function handleGetChatThreads(data) {
       status: "error",
       message: "Lỗi tải lịch sử chat từ Drive: " + err.toString(),
     });
+  }
+}
+
+/**
+ * ==============================================================================
+ * 16. KNOWLEDGE HUB — 100% GOOGLE DRIVE STORAGE (06_Knowledge/)
+ * ==============================================================================
+ */
+function getKnowledgeHubFolders_() {
+  let hubFolder = null;
+  try {
+    if (KNOWLEDGE_DRIVE_FOLDER_ID) {
+      hubFolder = DriveApp.getFolderById(KNOWLEDGE_DRIVE_FOLDER_ID);
+    }
+  } catch (err) {
+    console.warn("Cannot access KNOWLEDGE_DRIVE_FOLDER_ID: " + err.toString());
+  }
+  if (!hubFolder) {
+    hubFolder = getTargetDriveFolder("06_Knowledge");
+  }
+  const getOrCreateSub = function (parent, name) {
+    const it = parent.getFoldersByName(name);
+    if (it.hasNext()) return it.next();
+    return parent.createFolder(name);
+  };
+  return {
+    hubFolder: hubFolder,
+    articlesFolder: getOrCreateSub(hubFolder, "articles"),
+    mediaFolder: getOrCreateSub(hubFolder, "media"),
+  };
+}
+
+function isSameKnowledgeAuthorServer_(user, item) {
+  if (!user || !item) return false;
+  const target = String(item.authorEmail || "").trim().toLowerCase();
+  if (!target) return false;
+  const emails = [user.teamsEmail, user.personalEmail]
+    .map(function (e) {
+      return String(e || "").trim().toLowerCase();
+    })
+    .filter(Boolean);
+  return emails.indexOf(target) !== -1;
+}
+
+function canViewKnowledgeServer_(user, item) {
+  if (!user || !item) return false;
+  const role = String(user.role || "");
+  const isAuthor = isSameKnowledgeAuthorServer_(user, item);
+  if (item.status === "draft") {
+    return role === "Admin" || isAuthor;
+  }
+  if (role === "Admin") return true;
+  if (item.visibility === "all") return true;
+  if (item.visibility === "internal") {
+    return role === "Admin" || role === "Design Owner" || role === "Designer";
+  }
+  if (item.visibility === "custom") {
+    const allowed = Array.isArray(item.allowedRoles) ? item.allowedRoles : [];
+    return allowed.indexOf(role) !== -1 || isAuthor;
+  }
+  return false;
+}
+
+function readKnowledgeIndex_(hubFolder) {
+  const files = hubFolder.getFilesByName("_index.json");
+  if (!files.hasNext()) return [];
+  try {
+    const parsed = JSON.parse(files.next().getBlob().getDataAsString("UTF-8") || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function writeKnowledgeIndex_(hubFolder, items) {
+  const payload = JSON.stringify(items || []);
+  const files = hubFolder.getFilesByName("_index.json");
+  if (files.hasNext()) {
+    files.next().setContent(payload);
+  } else {
+    hubFolder.createFile("_index.json", payload, "application/json");
+  }
+}
+
+function toKnowledgeMetaServer_(item) {
+  const copy = {};
+  for (const k in item) {
+    if (k !== "content" && k !== "canvasData" && k !== "comments") {
+      copy[k] = item[k];
+    }
+  }
+  copy.commentCount = Array.isArray(item.comments)
+    ? item.comments.length
+    : Number(item.commentCount || 0);
+  if (item.canvasData && Array.isArray(item.canvasData.nodes)) {
+    copy.previewNodes = item.canvasData.nodes.length;
+    copy.previewEdges = Array.isArray(item.canvasData.edges)
+      ? item.canvasData.edges.length
+      : 0;
+  }
+  return copy;
+}
+
+function readKnowledgeArticleFile_(articlesFolder, id) {
+  const safeId = String(id || "").replace(/[^a-zA-Z0-9._-]/g, "_");
+  const files = articlesFolder.getFilesByName(safeId + ".json");
+  if (!files.hasNext()) return null;
+  try {
+    return JSON.parse(files.next().getBlob().getDataAsString("UTF-8") || "null");
+  } catch (e) {
+    return null;
+  }
+}
+
+function writeKnowledgeArticleFile_(articlesFolder, id, item) {
+  const safeId = String(id || "").replace(/[^a-zA-Z0-9._-]/g, "_");
+  const fileName = safeId + ".json";
+  const payload = JSON.stringify(item);
+  const files = articlesFolder.getFilesByName(fileName);
+  let file;
+  if (files.hasNext()) {
+    file = files.next();
+    file.setContent(payload);
+  } else {
+    file = articlesFolder.createFile(fileName, payload, "application/json");
+  }
+  return file.getId();
+}
+
+function deleteKnowledgeArticleFile_(articlesFolder, id) {
+  const safeId = String(id || "").replace(/[^a-zA-Z0-9._-]/g, "_");
+  const files = articlesFolder.getFilesByName(safeId + ".json");
+  while (files.hasNext()) {
+    files.next().setTrashed(true);
+  }
+}
+
+function handleGetKnowledgeIndex(data) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const user = findUserBySessionToken(ss, String((data && data.session_token) || "").trim());
+  if (!user) {
+    return createJsonResponse({
+      status: "unauthorized",
+      message: "Phiên đăng nhập không hợp lệ hoặc đã hết hạn.",
+    });
+  }
+  const folders = getKnowledgeHubFolders_();
+  const items = readKnowledgeIndex_(folders.hubFolder).filter(function (item) {
+    return canViewKnowledgeServer_(user, item);
+  });
+  return createJsonResponse({ status: "success", items: items });
+}
+
+function handleGetKnowledgeItem(data) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const user = findUserBySessionToken(ss, String((data && data.session_token) || "").trim());
+  if (!user) {
+    return createJsonResponse({
+      status: "unauthorized",
+      message: "Phiên đăng nhập không hợp lệ hoặc đã hết hạn.",
+    });
+  }
+  const id = String((data && data.id) || "").trim();
+  if (!id) {
+    return createJsonResponse({ status: "error", message: "Thiếu mã bài viết." });
+  }
+  const folders = getKnowledgeHubFolders_();
+  const item = readKnowledgeArticleFile_(folders.articlesFolder, id);
+  if (!item) {
+    return createJsonResponse({ status: "not_found", message: "Không tìm thấy bài viết trên Drive." });
+  }
+  if (!canViewKnowledgeServer_(user, item)) {
+    return createJsonResponse({ status: "forbidden", message: "Bạn không có quyền xem bài viết này." });
+  }
+  return createJsonResponse({ status: "success", item: item });
+}
+
+function handleSaveKnowledgeItem(data) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const user = findUserBySessionToken(ss, String((data && data.session_token) || "").trim());
+  if (!user) {
+    return createJsonResponse({
+      status: "unauthorized",
+      message: "Phiên đăng nhập không hợp lệ hoặc đã hết hạn.",
+    });
+  }
+  const csrfResult = validateCsrfToken(data, user);
+  if (!csrfResult.valid) {
+    return createJsonResponse({ status: "forbidden", message: csrfResult.message });
+  }
+  const incoming = data && data.item;
+  if (!incoming || !incoming.id) {
+    return createJsonResponse({ status: "error", message: "Thiếu dữ liệu bài viết." });
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const folders = getKnowledgeHubFolders_();
+    const existing = readKnowledgeArticleFile_(folders.articlesFolder, incoming.id);
+    const role = String(user.role || "");
+    const isInternal = role === "Admin" || role === "Design Owner" || role === "Designer";
+
+    if (!existing) {
+      if (!isInternal) {
+        return createJsonResponse({ status: "forbidden", message: "Vai trò của bạn không có quyền tạo bài viết." });
+      }
+    } else {
+      const canEdit = role === "Admin" || (!existing.dashboardKey && isSameKnowledgeAuthorServer_(user, existing));
+      if (!canEdit) {
+        return createJsonResponse({ status: "forbidden", message: "Chỉ Admin hoặc tác giả mới có quyền chỉnh sửa bài viết này." });
+      }
+    }
+
+    const toSave = Object.assign({}, existing || {}, incoming, {
+      updatedAt: new Date().toISOString(),
+    });
+    if (existing && Array.isArray(existing.comments) && !Array.isArray(incoming.comments)) {
+      toSave.comments = existing.comments;
+    }
+    const driveFileId = writeKnowledgeArticleFile_(folders.articlesFolder, toSave.id, toSave);
+    toSave.driveFileId = driveFileId;
+
+    const index = readKnowledgeIndex_(folders.hubFolder);
+    const meta = toKnowledgeMetaServer_(toSave);
+    let found = false;
+    const nextIndex = index.map(function (m) {
+      if (m.id === meta.id) {
+        found = true;
+        return meta;
+      }
+      return m;
+    });
+    if (!found) nextIndex.unshift(meta);
+    writeKnowledgeIndex_(folders.hubFolder, nextIndex);
+
+    return createJsonResponse({ status: "success", item: toSave });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleDeleteKnowledgeItem(data) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const user = findUserBySessionToken(ss, String((data && data.session_token) || "").trim());
+  if (!user) {
+    return createJsonResponse({ status: "unauthorized", message: "Phiên đăng nhập không hợp lệ hoặc đã hết hạn." });
+  }
+  const csrfResult = validateCsrfToken(data, user);
+  if (!csrfResult.valid) {
+    return createJsonResponse({ status: "forbidden", message: csrfResult.message });
+  }
+  const id = String((data && data.id) || "").trim();
+  if (!id) {
+    return createJsonResponse({ status: "error", message: "Thiếu mã bài viết." });
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const folders = getKnowledgeHubFolders_();
+    const existing = readKnowledgeArticleFile_(folders.articlesFolder, id);
+    if (existing) {
+      if (existing.dashboardKey) {
+        return createJsonResponse({ status: "forbidden", message: "Không thể xóa Dashboard hệ thống." });
+      }
+      if (user.role !== "Admin" && !isSameKnowledgeAuthorServer_(user, existing)) {
+        return createJsonResponse({ status: "forbidden", message: "Chỉ Admin hoặc tác giả mới có quyền xóa." });
+      }
+    }
+    deleteKnowledgeArticleFile_(folders.articlesFolder, id);
+    const nextIndex = readKnowledgeIndex_(folders.hubFolder).filter(function (m) {
+      return m.id !== id;
+    });
+    writeKnowledgeIndex_(folders.hubFolder, nextIndex);
+    return createJsonResponse({ status: "success" });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleAddKnowledgeComment(data) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const user = findUserBySessionToken(ss, String((data && data.session_token) || "").trim());
+  if (!user) {
+    return createJsonResponse({ status: "unauthorized", message: "Phiên đăng nhập không hợp lệ hoặc đã hết hạn." });
+  }
+  const csrfResult = validateCsrfToken(data, user);
+  if (!csrfResult.valid) {
+    return createJsonResponse({ status: "forbidden", message: csrfResult.message });
+  }
+  const role = String(user.role || "");
+  if (role !== "Admin" && role !== "Design Owner" && role !== "Designer") {
+    return createJsonResponse({ status: "forbidden", message: "Vai trò của bạn không có quyền bình luận." });
+  }
+  const id = String((data && data.id) || "").trim();
+  const comment = data && data.comment;
+  if (!id || !comment || !comment.content) {
+    return createJsonResponse({ status: "error", message: "Thiếu nội dung bình luận." });
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const folders = getKnowledgeHubFolders_();
+    const item = readKnowledgeArticleFile_(folders.articlesFolder, id) || (data && data.item_snapshot);
+    if (!item) {
+      return createJsonResponse({ status: "not_found", message: "Không tìm thấy bài viết." });
+    }
+    if (item.commentsLocked) {
+      return createJsonResponse({ status: "forbidden", message: "Admin đã khóa bình luận cho bài viết này." });
+    }
+    const comments = Array.isArray(item.comments) ? item.comments.slice() : [];
+    comments.push(comment);
+    item.comments = comments;
+    item.commentCount = comments.length;
+
+    const driveFileId = writeKnowledgeArticleFile_(folders.articlesFolder, id, item);
+    item.driveFileId = driveFileId;
+
+    const index = readKnowledgeIndex_(folders.hubFolder);
+    const meta = toKnowledgeMetaServer_(item);
+    let found = false;
+    const nextIndex = index.map(function (m) {
+      if (m.id === meta.id) {
+        found = true;
+        return meta;
+      }
+      return m;
+    });
+    if (!found) nextIndex.unshift(meta);
+    writeKnowledgeIndex_(folders.hubFolder, nextIndex);
+
+    return createJsonResponse({ status: "success", item: item });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleDeleteKnowledgeComment(data) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const user = findUserBySessionToken(ss, String((data && data.session_token) || "").trim());
+  if (!user) {
+    return createJsonResponse({ status: "unauthorized", message: "Phiên đăng nhập không hợp lệ hoặc đã hết hạn." });
+  }
+  const csrfResult = validateCsrfToken(data, user);
+  if (!csrfResult.valid) {
+    return createJsonResponse({ status: "forbidden", message: csrfResult.message });
+  }
+  const id = String((data && data.id) || "").trim();
+  const commentId = String((data && data.comment_id) || "").trim();
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const folders = getKnowledgeHubFolders_();
+    const item = readKnowledgeArticleFile_(folders.articlesFolder, id);
+    if (!item) {
+      return createJsonResponse({ status: "not_found", message: "Không tìm thấy bài viết." });
+    }
+    const comments = Array.isArray(item.comments) ? item.comments : [];
+    const target = comments.find(function (c) {
+      return c.id === commentId;
+    });
+    if (target) {
+      const userEmails = [user.teamsEmail, user.personalEmail].map(function (e) {
+        return String(e || "").trim().toLowerCase();
+      });
+      const isCmtAuthor = userEmails.indexOf(String(target.authorEmail || "").trim().toLowerCase()) !== -1;
+      if (user.role !== "Admin" && !isCmtAuthor) {
+        return createJsonResponse({ status: "forbidden", message: "Bạn không có quyền xóa bình luận này." });
+      }
+    }
+    item.comments = comments.filter(function (c) {
+      return c.id !== commentId;
+    });
+    item.commentCount = item.comments.length;
+    writeKnowledgeArticleFile_(folders.articlesFolder, id, item);
+
+    const index = readKnowledgeIndex_(folders.hubFolder);
+    const meta = toKnowledgeMetaServer_(item);
+    writeKnowledgeIndex_(
+      folders.hubFolder,
+      index.map(function (m) {
+        return m.id === meta.id ? meta : m;
+      }),
+    );
+    return createJsonResponse({ status: "success", item: item });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleToggleKnowledgeCommentsLock(data) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const user = findUserBySessionToken(ss, String((data && data.session_token) || "").trim());
+  if (!user) {
+    return createJsonResponse({ status: "unauthorized", message: "Phiên đăng nhập không hợp lệ hoặc đã hết hạn." });
+  }
+  const csrfResult = validateCsrfToken(data, user);
+  if (!csrfResult.valid) {
+    return createJsonResponse({ status: "forbidden", message: csrfResult.message });
+  }
+  if (user.role !== "Admin") {
+    return createJsonResponse({ status: "forbidden", message: "Chỉ Admin mới có quyền khóa/mở bình luận." });
+  }
+  const id = String((data && data.id) || "").trim();
+  const locked = Boolean(data && data.comments_locked);
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const folders = getKnowledgeHubFolders_();
+    const item = readKnowledgeArticleFile_(folders.articlesFolder, id) || (data && data.item_snapshot);
+    if (!item) {
+      return createJsonResponse({ status: "not_found", message: "Không tìm thấy bài viết." });
+    }
+    item.commentsLocked = locked;
+    item.driveFileId = writeKnowledgeArticleFile_(folders.articlesFolder, id, item);
+
+    const index = readKnowledgeIndex_(folders.hubFolder);
+    const meta = toKnowledgeMetaServer_(item);
+    let found = false;
+    const nextIndex = index.map(function (m) {
+      if (m.id === meta.id) {
+        found = true;
+        return meta;
+      }
+      return m;
+    });
+    if (!found) nextIndex.unshift(meta);
+    writeKnowledgeIndex_(folders.hubFolder, nextIndex);
+    return createJsonResponse({ status: "success", item: item });
+  } finally {
+    lock.releaseLock();
   }
 }

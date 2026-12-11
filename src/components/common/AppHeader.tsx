@@ -37,6 +37,7 @@ import {
   Network,
   PanelLeftClose,
   PanelLeftOpen,
+  BookOpen,
 } from "lucide-react"
 import type { Page } from "../Sidebar"
 import { UserRole, UXRequest, getRequestDisplayTitle } from "@/data/mockData"
@@ -79,6 +80,7 @@ const PAGE_METADATA: Record<Page, { title: string; section: string }> = {
   manage: { title: "Quản trị hệ thống", section: "Workspace" },
   test: { title: "Khảo sát & Đánh giá UX", section: "Resources" },
   compressor: { title: "Nén & Tối ưu ảnh", section: "Resources" },
+  knowledge: { title: "Knowledge", section: "Resources" },
   ia: { title: "Information architecture", section: "Platform" },
   aichat: { title: "AI Chats", section: "Platform" },
 }
@@ -524,6 +526,9 @@ export default function AppHeader({
     }
 
     // 5. Nén & Tối ưu ảnh (Chỉ hiển thị nếu được phân quyền 'compressor')
+    if (visibility.knowledge ?? true) {
+      items.push({ id: "knowledge", title: "Knowledge", subtitle: "Tài liệu, Flow & Báo cáo", icon: BookOpen })
+    }
     if (visibility.compressor) {
       list.push({
         kind: "action",
@@ -533,6 +538,19 @@ export default function AppHeader({
         icon: Camera,
         badge: "Tools",
         onSelect: () => onNavigate("compressor"),
+      })
+    }
+
+    // 5b. Knowledge Hub
+    if (visibility.knowledge ?? true) {
+      list.push({
+        kind: "action",
+        id: "action-knowledge",
+        title: "Knowledge Hub",
+        subtitle: "Kho tài liệu, Canvas Flow & Dashboard báo cáo UX",
+        icon: BookOpen,
+        badge: "Resources",
+        onSelect: () => onNavigate("knowledge"),
       })
     }
 
@@ -829,6 +847,9 @@ export default function AppHeader({
     }
     if (visibility.ia) {
       items.push({ id: "ia", title: "Information Architecture", subtitle: "Sơ đồ IA & Mindmap", icon: Network })
+    }
+    if (visibility.knowledge ?? true) {
+      items.push({ id: "knowledge", title: "Knowledge", subtitle: "Tài liệu, Flow & Báo cáo", icon: BookOpen })
     }
     if (visibility.compressor) {
       items.push({ id: "compressor", title: "Nén ảnh", subtitle: "Tối ưu dung lượng", icon: Camera })
