@@ -564,6 +564,7 @@ export function KnowledgeDocEditor({
             <div className="space-y-2 border-t border-slate-100 pt-4">
               <span className="block text-xs font-semibold text-slate-700">Phân quyền xem</span>
               <KnowledgeVisibilityControl
+                stacked
                 visibility={visibility}
                 allowedRoles={allowedRoles}
                 onChange={(v, roles) => {

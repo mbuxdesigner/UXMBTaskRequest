@@ -18,7 +18,6 @@ import {
   Lock,
   Magnet,
   Maximize2,
-  Menu,
   MessageSquare,
   MousePointer2,
   PanelRight,
@@ -161,7 +160,6 @@ export function KnowledgeCanvasEditor({
   const [panelOpen, setPanelOpen] = useState(!readOnly)
   const [panelTab, setPanelTab] = useState<BoardPanelTab>("frames")
   const [boardSearch, setBoardSearch] = useState("")
-  const [boardMenuOpen, setBoardMenuOpen] = useState(false)
   const [frameMenuOpen, setFrameMenuOpen] = useState(false)
   const [activeFrameIdx, setActiveFrameIdx] = useState<number>(0)
 
@@ -175,6 +173,28 @@ export function KnowledgeCanvasEditor({
   const [dirty, setDirty] = useState(false)
 
   const stageRef = useRef<HTMLDivElement>(null)
+  const zoomRef = useRef(zoom)
+  const panRef = useRef(pan)
+  useEffect(() => {
+    zoomRef.current = zoom
+  }, [zoom])
+  useEffect(() => {
+    panRef.current = pan
+  }, [pan])
+
+  // Lock outer page scroll in Edit Mode so Canvas fits inside the viewport frame without screen scrolling
+  useEffect(() => {
+    if (readOnly || typeof window === "undefined") return
+    window.scrollTo(0, 0)
+    const prevHtmlOverflow = document.documentElement.style.overflow
+    const prevBodyOverflow = document.body.style.overflow
+    document.documentElement.style.overflow = "hidden"
+    document.body.style.overflow = "hidden"
+    return () => {
+      document.documentElement.style.overflow = prevHtmlOverflow
+      document.body.style.overflow = prevBodyOverflow
+    }
+  }, [readOnly])
   const didAutoFitRef = useRef(false)
   const portDragRef = useRef<{ sourceId: string; dir: PortDir; moved: boolean } | null>(null)
   const dragStateRef = useRef<
@@ -237,37 +257,45 @@ export function KnowledgeCanvasEditor({
     [nodes],
   )
 
-  const fitBoundsToViewport = useCallback((targetNodes: CanvasNode[], pad = 64) => {
-    const rect = stageRef.current?.getBoundingClientRect()
-    if (!rect || targetNodes.length === 0) {
-      setZoom(1)
-      setPan({ x: 32, y: 32 })
-      return
-    }
-    let minX = Infinity
-    let minY = Infinity
-    let maxX = -Infinity
-    let maxY = -Infinity
-    targetNodes.forEach((n) => {
-      const v = resolveNodeVisuals(n)
-      minX = Math.min(minX, n.x)
-      minY = Math.min(minY, n.y - (v.shapeKind === "frame" ? 24 : 0))
-      maxX = Math.max(maxX, n.x + v.width)
-      maxY = Math.max(maxY, n.y + v.height)
-    })
-    const contentW = Math.max(120, maxX - minX)
-    const contentH = Math.max(120, maxY - minY)
-    const availW = Math.max(240, rect.width - pad * 2)
-    const availH = Math.max(200, rect.height - pad * 2)
-    const nextZoom = Math.min(1.25, Math.max(0.35, Math.min(availW / contentW, availH / contentH)))
-    const cx = (minX + maxX) / 2
-    const cy = (minY + maxY) / 2
-    setZoom(Number(nextZoom.toFixed(2)))
-    setPan({
-      x: Math.round(rect.width / 2 - cx * nextZoom),
-      y: Math.round(rect.height / 2 - cy * nextZoom),
-    })
+  const applyZoomAndPan = useCallback((nextZoom: number, nextPan: { x: number; y: number }) => {
+    zoomRef.current = nextZoom
+    panRef.current = nextPan
+    setZoom(nextZoom)
+    setPan(nextPan)
   }, [])
+
+  const fitBoundsToViewport = useCallback(
+    (targetNodes: CanvasNode[], pad = 64) => {
+      const rect = stageRef.current?.getBoundingClientRect()
+      if (!rect || targetNodes.length === 0) {
+        applyZoomAndPan(1, { x: 32, y: 32 })
+        return
+      }
+      let minX = Infinity
+      let minY = Infinity
+      let maxX = -Infinity
+      let maxY = -Infinity
+      targetNodes.forEach((n) => {
+        const v = resolveNodeVisuals(n)
+        minX = Math.min(minX, n.x)
+        minY = Math.min(minY, n.y - (v.shapeKind === "frame" ? 24 : 0))
+        maxX = Math.max(maxX, n.x + v.width)
+        maxY = Math.max(maxY, n.y + v.height)
+      })
+      const contentW = Math.max(120, maxX - minX)
+      const contentH = Math.max(120, maxY - minY)
+      const availW = Math.max(240, rect.width - pad * 2)
+      const availH = Math.max(200, rect.height - pad * 2)
+      const nextZoom = Math.min(1.25, Math.max(0.35, Math.min(availW / contentW, availH / contentH)))
+      const cx = (minX + maxX) / 2
+      const cy = (minY + maxY) / 2
+      applyZoomAndPan(Number(nextZoom.toFixed(2)), {
+        x: Math.round(rect.width / 2 - cx * nextZoom),
+        y: Math.round(rect.height / 2 - cy * nextZoom),
+      })
+    },
+    [applyZoomAndPan],
+  )
 
   const fitWholeBoard = useCallback(() => {
     fitBoundsToViewport(nodes, 64)
@@ -295,21 +323,80 @@ export function KnowledgeCanvasEditor({
     return () => window.clearTimeout(timer)
   }, [fitBoundsToViewport, nodes])
 
-  const zoomAtCenter = useCallback((delta: number) => {
+  const zoomAtPoint = useCallback(
+    (clientX: number, clientY: number, multiplier: number) => {
+      const rect = stageRef.current?.getBoundingClientRect()
+      const prevZoom = zoomRef.current
+      const prevPan = panRef.current
+      const nextZoom = Math.min(2.5, Math.max(0.25, Number((prevZoom * multiplier).toFixed(3))))
+      if (nextZoom === prevZoom) return
+
+      const anchorX = rect ? clientX - rect.left : 0
+      const anchorY = rect ? clientY - rect.top : 0
+      const nextPan = rect
+        ? {
+            x: anchorX - ((anchorX - prevPan.x) / prevZoom) * nextZoom,
+            y: anchorY - ((anchorY - prevPan.y) / prevZoom) * nextZoom,
+          }
+        : prevPan
+
+      applyZoomAndPan(nextZoom, nextPan)
+    },
+    [applyZoomAndPan],
+  )
+
+  const zoomAtCenter = useCallback(
+    (delta: number) => {
+      const rect = stageRef.current?.getBoundingClientRect()
+      const cx = rect ? rect.left + rect.width / 2 : 0
+      const cy = rect ? rect.top + rect.height / 2 : 0
+      zoomAtPoint(cx, cy, delta > 0 ? 1.15 : 1 / 1.15)
+    },
+    [zoomAtPoint],
+  )
+
+  const resetZoom100 = useCallback(() => {
     const rect = stageRef.current?.getBoundingClientRect()
-    setZoom((prevZoom) => {
-      const nextZoom = Math.min(2, Math.max(0.3, Number((prevZoom + delta).toFixed(2))))
-      if (rect && nextZoom !== prevZoom) {
-        const cx = rect.width / 2
-        const cy = rect.height / 2
-        setPan((prevPan) => ({
-          x: cx - ((cx - prevPan.x) / prevZoom) * nextZoom,
-          y: cy - ((cy - prevPan.y) / prevZoom) * nextZoom,
-        }))
-      }
-      return nextZoom
+    if (!rect) {
+      applyZoomAndPan(1, { x: 32, y: 32 })
+      return
+    }
+    const prevZoom = zoomRef.current
+    const prevPan = panRef.current
+    const cx = rect.width / 2
+    const cy = rect.height / 2
+    applyZoomAndPan(1, {
+      x: Math.round(cx - (cx - prevPan.x) / prevZoom),
+      y: Math.round(cy - (cy - prevPan.y) / prevZoom),
     })
-  }, [])
+  }, [applyZoomAndPan])
+
+  // Non-passive native wheel listener so mouse-wheel & trackpad pinch zoom the canvas cleanly without scrolling the page
+  useEffect(() => {
+    const el = stageRef.current
+    if (!el) return
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.shiftKey) {
+        const nextPan = {
+          x: panRef.current.x - (e.deltaX || e.deltaY),
+          y: panRef.current.y - (e.deltaX ? e.deltaY : 0),
+        }
+        panRef.current = nextPan
+        setPan(nextPan)
+        return
+      }
+      const rawFactor =
+        e.ctrlKey || e.metaKey
+          ? Math.exp(-e.deltaY * 0.008)
+          : Math.exp(-e.deltaY * 0.0018)
+      const multiplier = Math.min(1.28, Math.max(0.78, rawFactor))
+      zoomAtPoint(e.clientX, e.clientY, multiplier)
+    }
+    el.addEventListener("wheel", handleWheel, { passive: false })
+    return () => el.removeEventListener("wheel", handleWheel)
+  }, [zoomAtPoint])
 
   const toWorldCoords = useCallback(
     (clientX: number, clientY: number) => {
@@ -499,7 +586,6 @@ export function KnowledgeCanvasEditor({
         setConnectingFromId(null)
         setEditingNodeId(null)
         setEditingEdgeId(null)
-        setBoardMenuOpen(false)
         setFrameMenuOpen(false)
         setShortcutsOpen(false)
         setExportModalOpen(false)
@@ -509,6 +595,21 @@ export function KnowledgeCanvasEditor({
       }
       if (e.key === "Delete" || e.key === "Backspace") {
         deleteSelected()
+        return
+      }
+      if ((e.ctrlKey || e.metaKey) && (e.key === "=" || e.key === "+")) {
+        e.preventDefault()
+        zoomAtCenter(0.15)
+        return
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === "-") {
+        e.preventDefault()
+        zoomAtCenter(-0.15)
+        return
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === "0") {
+        e.preventDefault()
+        resetZoom100()
         return
       }
       if (e.shiftKey && e.key === "1") {
@@ -559,10 +660,11 @@ export function KnowledgeCanvasEditor({
     handleRedo,
     handleUndo,
     isInteractiveEdit,
+    resetZoom100,
+    zoomAtCenter,
   ])
 
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    setBoardMenuOpen(false)
     setFrameMenuOpen(false)
     const target = e.target as HTMLElement
     const isBg = target === stageRef.current || Boolean(target.dataset.canvasBg)
@@ -898,7 +1000,9 @@ export function KnowledgeCanvasEditor({
     <div
       className={cn(
         "relative flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-[#F8FAFC] text-slate-900 shadow-sm select-none",
-        readOnly ? "h-[660px]" : "h-[calc(100vh-116px)] min-h-[640px]",
+        readOnly
+          ? "h-[660px]"
+          : "h-[calc(100dvh-88px)] sm:h-[calc(100dvh-104px)] lg:h-[calc(100dvh-120px)] min-h-0",
       )}
     >
       {/* ─── TOP HEADER BAR (Clean Light Mode) ─── */}
@@ -997,20 +1101,9 @@ export function KnowledgeCanvasEditor({
           onPointerMove={handleStagePointerMove}
           onPointerUp={handleStagePointerUp}
           onDoubleClick={handleStageDoubleClick}
-          onWheel={(e) => {
-            if (e.ctrlKey || e.metaKey) {
-              e.preventDefault()
-              zoomAtCenter(e.deltaY < 0 ? 0.08 : -0.08)
-            } else {
-              setPan((prev) => ({
-                x: prev.x - e.deltaX,
-                y: prev.y - e.deltaY,
-              }))
-            }
-          }}
           data-canvas-bg="true"
           className={cn(
-            "relative flex-1 min-w-0 overflow-hidden bg-[#F8FAFC]",
+            "relative flex-1 min-w-0 overflow-hidden overscroll-none touch-none bg-[#F8FAFC]",
             tool === "hand" || !isInteractiveEdit
               ? "cursor-grab active:cursor-grabbing"
               : tool === "draw" || tool === "arrow"
@@ -1521,95 +1614,6 @@ export function KnowledgeCanvasEditor({
             })}
           </div>
 
-          {/* ─── FLOATING TOP-LEFT: BOARD MENU (≡) ─── */}
-          <div className="absolute top-3.5 left-3.5 z-30">
-            <button
-              type="button"
-              onClick={() => setBoardMenuOpen((v) => !v)}
-              aria-label="Board menu"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200/90 bg-white/95 text-slate-700 shadow-sm backdrop-blur-md hover:bg-slate-50 cursor-pointer"
-            >
-              <Menu className="h-4 w-4" />
-            </button>
-
-            <AnimatePresence>
-              {boardMenuOpen && (
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.95, y: -6 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.95, y: -6 }}
-                  transition={springs.popover}
-                  style={{ transformOrigin: "top left" }}
-                  className="mt-2 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl text-xs"
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      fitWholeBoard()
-                      setBoardMenuOpen(false)
-                    }}
-                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 cursor-pointer"
-                  >
-                    <span>Vừa màn hình</span>
-                    <kbd className="text-[10px] text-slate-400">Shift+1</kbd>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setZoom(1)
-                      setPan({ x: 32, y: 32 })
-                      setBoardMenuOpen(false)
-                    }}
-                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 cursor-pointer"
-                  >
-                    <span>Reset góc nhìn 100%</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setExportModalOpen(true)
-                      setBoardMenuOpen(false)
-                    }}
-                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 cursor-pointer"
-                  >
-                    <span>Xuất ảnh PNG / SVG</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShortcutsOpen(true)
-                      setBoardMenuOpen(false)
-                    }}
-                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 cursor-pointer"
-                  >
-                    <span>Phím tắt</span>
-                    <kbd className="text-[10px] text-slate-400">?</kbd>
-                  </button>
-                  {isInteractiveEdit && (
-                    <>
-                      <div className="my-1 border-t border-slate-100" />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          pushHistory(nodes, edges, strokes)
-                          setNodes([])
-                          setEdges([])
-                          setStrokes([])
-                          setSelectedNodeId(null)
-                          setSelectedEdgeId(null)
-                          setBoardMenuOpen(false)
-                        }}
-                        className="flex w-full items-center rounded-lg px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer"
-                      >
-                        Xóa sạch bảng vẽ
-                      </button>
-                    </>
-                  )}
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-
           {/* ─── FLOATING TOP-CENTER: TOOL DOCK ─── */}
           {isInteractiveEdit && (
             <div className="absolute top-3.5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-0.5 rounded-xl border border-slate-200/90 bg-white/95 p-1 shadow-md backdrop-blur-md">
@@ -1881,8 +1885,8 @@ export function KnowledgeCanvasEditor({
               </button>
               <button
                 type="button"
-                onClick={fitWholeBoard}
-                title="Click để vừa màn hình"
+                onClick={resetZoom100}
+                title="Nhấn để reset góc nhìn 100%"
                 className="px-2 text-xs font-medium tabular-nums text-slate-700 hover:text-slate-950 cursor-pointer"
               >
                 {Math.round(zoom * 100)}%
@@ -2404,6 +2408,7 @@ export function KnowledgeCanvasEditor({
 
                       <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-2.5">
                         <KnowledgeVisibilityControl
+                          stacked
                           visibility={visibility}
                           allowedRoles={allowedRoles}
                           onChange={(v, roles) => {
@@ -2412,6 +2417,38 @@ export function KnowledgeCanvasEditor({
                             setDirty(true)
                           }}
                         />
+                      </div>
+
+                      <div className="space-y-1.5 border-t border-slate-100 pt-3">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                          Thao tác bảng vẽ
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setExportModalOpen(true)}
+                          className="flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+                        >
+                          <Download className="h-3.5 w-3.5 text-slate-500" />
+                          <span>Xuất ảnh PNG / SVG</span>
+                        </button>
+                        {isInteractiveEdit && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              pushHistory(nodes, edges, strokes)
+                              setNodes([])
+                              setEdges([])
+                              setStrokes([])
+                              setSelectedNodeId(null)
+                              setSelectedEdgeId(null)
+                              toast.success("Đã xóa sạch bảng vẽ (Ctrl+Z để hoàn tác)")
+                            }}
+                            className="flex w-full items-center gap-2 rounded-xl border border-rose-200/80 bg-rose-50/60 px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-100/70 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>Xóa sạch bảng vẽ</span>
+                          </button>
+                        )}
                       </div>
                     </>
                   )}
@@ -2593,6 +2630,8 @@ export function KnowledgeCanvasEditor({
               </div>
               <div className="grid grid-cols-2 gap-x-6 gap-y-2">
                 {[
+                  ["Cuộn chuột", "Phóng to / Thu nhỏ"],
+                  ["Shift + Cuộn", "Kéo ngang bảng"],
                   ["Nhấp đúp nền", "Thêm Sticky Note"],
                   ["Nhấn + trên khối", "Tạo & nối bước mới"],
                   ["Kéo + sang khối khác", "Nối mũi tên nhanh"],

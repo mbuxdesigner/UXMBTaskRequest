@@ -56,12 +56,14 @@ interface KnowledgeVisibilityControlProps {
   visibility: KnowledgeVisibility
   allowedRoles: UserRole[]
   onChange: (visibility: KnowledgeVisibility, allowedRoles: UserRole[]) => void
+  stacked?: boolean
 }
 
 export function KnowledgeVisibilityControl({
   visibility,
   allowedRoles,
   onChange,
+  stacked = false,
 }: KnowledgeVisibilityControlProps) {
   const options: Array<{
     value: KnowledgeVisibility
@@ -97,7 +99,7 @@ export function KnowledgeVisibilityControl({
 
   return (
     <div className="space-y-2.5">
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+      <div className={stacked ? "flex flex-col gap-2" : "grid grid-cols-1 sm:grid-cols-3 gap-2"}>
         {options.map((opt) => {
           const active = visibility === opt.value
           return (
@@ -115,16 +117,16 @@ export function KnowledgeVisibilityControl({
                 )
               }
               className={cn(
-                "flex items-start gap-2.5 rounded-xl border p-2.5 text-left transition-colors cursor-pointer",
+                "flex w-full min-w-0 items-start gap-2.5 rounded-xl border p-2.5 text-left transition-colors cursor-pointer",
                 active
                   ? "border-slate-900 bg-slate-50/90 shadow-2xs"
                   : "border-slate-200/80 bg-white hover:border-slate-300",
               )}
             >
               <div className="mt-0.5 shrink-0">{opt.icon}</div>
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-slate-900">{opt.label}</p>
-                <p className="text-[11px] text-slate-500 leading-snug">{opt.desc}</p>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold text-slate-900 break-words">{opt.label}</p>
+                <p className="text-[11px] text-slate-500 leading-snug break-words">{opt.desc}</p>
               </div>
             </motion.button>
           )
