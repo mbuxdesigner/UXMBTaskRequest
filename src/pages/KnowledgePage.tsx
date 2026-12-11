@@ -8,7 +8,6 @@ import {
   ChevronDown,
   Edit3,
   FileText,
-  Filter,
   GitBranch,
   Link2,
   Lock,
@@ -53,6 +52,10 @@ import { KnowledgeDocEditor } from "@/components/knowledge/KnowledgeDocEditor"
 import { KnowledgeCanvasEditor } from "@/components/knowledge/KnowledgeCanvasEditor"
 import { KnowledgeVisibilityBadge, KnowledgeVisibilityControl } from "@/components/knowledge/KnowledgeVisibilityControl"
 import { KnowledgeCommentsSection } from "@/components/knowledge/KnowledgeCommentsSection"
+import KnowledgeFilterPopover, {
+  KNOWLEDGE_SCOPE_LABELS,
+  type KnowledgeScopeFilter,
+} from "@/components/knowledge/KnowledgeFilterPopover"
 import PageHeader from "@/components/common/PageHeader"
 import { UserAvatar } from "@/components/common/UserAvatar"
 import { EmptyState } from "@/components/reui/empty-state"
@@ -120,20 +123,18 @@ export default function KnowledgePage() {
   const [isEditing, setIsEditing] = useState(false)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [createMenuOpen, setCreateMenuOpen] = useState(false)
-  const [filterPopoverOpen, setFilterPopoverOpen] = useState(false)
   const [visibilityEditorOpen, setVisibilityEditorOpen] = useState(false)
   const [deleteTargetItem, setDeleteTargetItem] = useState<KnowledgeItem | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
 
   // Filters
   const [searchQuery, setSearchQuery] = useState("")
-  const [typeFilter, setTypeFilter] = useState<"all" | KnowledgeType>("all")
-  const [categoryFilter, setCategoryFilter] = useState<string>("all")
-  const [tagFilter, setTagFilter] = useState<string>("all")
-  const [scopeFilter, setScopeFilter] = useState<"all" | "mine" | "draft" | "internal">("all")
+  const [selectedTypes, setSelectedTypes] = useState<KnowledgeType[]>([])
+  const [selectedScopes, setSelectedScopes] = useState<KnowledgeScopeFilter[]>([])
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([])
+  const [selectedTags, setSelectedTags] = useState<string[]>([])
 
   const createMenuRef = useRef<HTMLDivElement>(null)
-  const filterPopoverRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const syncAuth = () => setSession(getStoredSession())
@@ -145,9 +146,6 @@ export default function KnowledgePage() {
     const handleClickOutside = (e: MouseEvent) => {
       if (createMenuRef.current && !createMenuRef.current.contains(e.target as Node)) {
         setCreateMenuOpen(false)
-      }
-      if (filterPopoverRef.current && !filterPopoverRef.current.contains(e.target as Node)) {
-        setFilterPopoverOpen(false)
       }
     }
     document.addEventListener("mousedown", handleClickOutside)
@@ -211,34 +209,36 @@ export default function KnowledgePage() {
     return { all: visibleItems.length, doc, canvas, dashboard }
   }, [visibleItems])
 
-  const allTags = useMemo(() => {
-    const counts = new Map<string, number>()
-    visibleItems.forEach((it) => {
-      ;(it.tags || []).forEach((t) => {
-        counts.set(t, (counts.get(t) || 0) + 1)
-      })
-    })
-    return Array.from(counts.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 12)
-      .map(([tag]) => tag)
-  }, [visibleItems])
+  const userEmails = useMemo(
+    () =>
+      [session?.teamsEmail, session?.personalEmail]
+        .map((e) => String(e || "").trim().toLowerCase())
+        .filter(Boolean),
+    [session],
+  )
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
-    const userEmails = [session?.teamsEmail, session?.personalEmail]
-      .map((e) => String(e || "").trim().toLowerCase())
-      .filter(Boolean)
 
     return visibleItems.filter((item) => {
-      if (typeFilter !== "all" && item.type !== typeFilter) return false
-      if (categoryFilter !== "all" && item.category !== categoryFilter) return false
-      if (tagFilter !== "all" && !(item.tags || []).includes(tagFilter)) return false
-
-      if (scopeFilter === "draft" && item.status !== "draft") return false
-      if (scopeFilter === "internal" && item.visibility !== "internal") return false
-      if (scopeFilter === "mine" && !userEmails.includes(String(item.authorEmail || "").trim().toLowerCase())) {
+      if (selectedTypes.length > 0 && !selectedTypes.includes(item.type)) return false
+      if (selectedCategories.length > 0 && !selectedCategories.includes(item.category)) return false
+      if (selectedTags.length > 0 && !(item.tags || []).some((t) => selectedTags.includes(t))) {
         return false
+      }
+
+      if (selectedScopes.length > 0) {
+        const matchesScope = selectedScopes.some((scope) => {
+          if (scope === "mine") {
+            return userEmails.includes(String(item.authorEmail || "").trim().toLowerCase())
+          }
+          if (scope === "draft") return item.status === "draft"
+          if (scope === "internal") return item.visibility === "internal"
+          if (scope === "public") return item.visibility === "all"
+          if (scope === "ai") return Boolean(item.aiEnabled) && item.status === "published"
+          return false
+        })
+        if (!matchesScope) return false
       }
 
       if (!q) return true
@@ -247,20 +247,24 @@ export default function KnowledgePage() {
         .toLowerCase()
       return hay.includes(q)
     })
-  }, [categoryFilter, scopeFilter, searchQuery, session, tagFilter, typeFilter, visibleItems])
+  }, [selectedCategories, selectedScopes, selectedTags, selectedTypes, searchQuery, userEmails, visibleItems])
 
   const activeFilterCount =
-    (typeFilter !== "all" ? 1 : 0) +
-    (categoryFilter !== "all" ? 1 : 0) +
-    (scopeFilter !== "all" ? 1 : 0) +
-    (tagFilter !== "all" ? 1 : 0)
+    selectedTypes.length +
+    selectedScopes.length +
+    selectedCategories.length +
+    selectedTags.length
+
+  const clearPopoverFilters = () => {
+    setSelectedTypes([])
+    setSelectedScopes([])
+    setSelectedCategories([])
+    setSelectedTags([])
+  }
 
   const clearAllFilters = () => {
     setSearchQuery("")
-    setTypeFilter("all")
-    setCategoryFilter("all")
-    setTagFilter("all")
-    setScopeFilter("all")
+    clearPopoverFilters()
   }
 
   const handleStartCreate = (type: "doc" | "canvas") => {
@@ -758,160 +762,20 @@ export default function KnowledgePage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 lg:justify-end">
-            {/* Bộ lọc Popover */}
-            <div className="relative" ref={filterPopoverRef}>
-              <button
-                type="button"
-                onClick={() => setFilterPopoverOpen((v) => !v)}
-                className={cn(
-                  "inline-flex items-center gap-1.5 h-8 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer",
-                  activeFilterCount > 0 || filterPopoverOpen
-                    ? "border-slate-900 bg-slate-900 text-white"
-                    : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50",
-                )}
-              >
-                <Filter className="h-3.5 w-3.5" />
-                <span>Bộ lọc</span>
-                {activeFilterCount > 0 && (
-                  <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-white/20 px-1 text-[10px] font-bold">
-                    {activeFilterCount}
-                  </span>
-                )}
-              </button>
-
-              {filterPopoverOpen && (
-                <div className="absolute right-0 mt-1.5 w-80 sm:w-96 rounded-2xl border border-slate-200 bg-white p-4 shadow-xl z-30 space-y-3.5">
-                  <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                    <span className="text-xs font-bold text-slate-900">Lọc nội dung Knowledge</span>
-                    {activeFilterCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={clearAllFilters}
-                        className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
-                      >
-                        Đặt lại tất cả
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Type */}
-                  <div className="space-y-1.5">
-                    <span className="text-[11px] font-semibold text-slate-500">Loại nội dung</span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(
-                        [
-                          { id: "all", label: "Tất cả" },
-                          { id: "doc", label: "Tài liệu" },
-                          { id: "canvas", label: "Canvas Flow" },
-                          { id: "dashboard", label: "Dashboard" },
-                        ] satisfies Array<{ id: "all" | KnowledgeType; label: string }>
-                      ).map((tp) => (
-                        <button
-                          key={tp.id}
-                          type="button"
-                          onClick={() => setTypeFilter(tp.id)}
-                          className={cn(
-                            "rounded-lg px-2.5 py-1 text-[11px] font-medium border cursor-pointer transition-colors",
-                            typeFilter === tp.id
-                              ? "border-slate-900 bg-slate-900 text-white"
-                              : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100",
-                          )}
-                        >
-                          {tp.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Scope */}
-                  <div className="space-y-1.5">
-                    <span className="text-[11px] font-semibold text-slate-500">Phạm vi</span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(
-                        [
-                          { id: "all", label: "Tất cả" },
-                          { id: "mine", label: "Bài của tôi" },
-                          ...(canCreate ? [{ id: "draft" as const, label: "Bản nháp" }] : []),
-                          { id: "internal", label: "Nội bộ UX" },
-                        ] satisfies Array<{ id: "all" | "mine" | "draft" | "internal"; label: string }>
-                      ).map((sc) => (
-                        <button
-                          key={sc.id}
-                          type="button"
-                          onClick={() => setScopeFilter(sc.id)}
-                          className={cn(
-                            "rounded-lg px-2.5 py-1 text-[11px] font-medium border cursor-pointer transition-colors",
-                            scopeFilter === sc.id
-                              ? "border-slate-900 bg-slate-900 text-white"
-                              : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100",
-                          )}
-                        >
-                          {sc.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Category */}
-                  <div className="space-y-1.5">
-                    <span className="text-[11px] font-semibold text-slate-500">Danh mục</span>
-                    <div className="flex flex-wrap gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setCategoryFilter("all")}
-                        className={cn(
-                          "rounded-lg px-2.5 py-1 text-[11px] font-medium border cursor-pointer transition-colors",
-                          categoryFilter === "all"
-                            ? "border-slate-900 bg-slate-900 text-white"
-                            : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100",
-                        )}
-                      >
-                        Mọi danh mục
-                      </button>
-                      {KNOWLEDGE_CATEGORIES.map((cat) => (
-                        <button
-                          key={cat}
-                          type="button"
-                          onClick={() => setCategoryFilter(categoryFilter === cat ? "all" : cat)}
-                          className={cn(
-                            "rounded-lg px-2.5 py-1 text-[11px] font-medium border cursor-pointer transition-colors",
-                            categoryFilter === cat
-                              ? "border-slate-900 bg-slate-900 text-white"
-                              : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100",
-                          )}
-                        >
-                          {cat}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Tags */}
-                  {allTags.length > 0 && (
-                    <div className="space-y-1.5">
-                      <span className="text-[11px] font-semibold text-slate-500">Tags phổ biến</span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {allTags.map((tag) => (
-                          <button
-                            key={tag}
-                            type="button"
-                            onClick={() => setTagFilter(tagFilter === tag ? "all" : tag)}
-                            className={cn(
-                              "rounded-lg px-2 py-0.5 text-[11px] font-medium border cursor-pointer transition-colors",
-                              tagFilter === tag
-                                ? "border-violet-600 bg-violet-600 text-white"
-                                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50",
-                            )}
-                          >
-                            #{tag}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+            <KnowledgeFilterPopover
+              items={visibleItems}
+              userEmails={userEmails}
+              canCreate={canCreate}
+              selectedTypes={selectedTypes}
+              selectedScopes={selectedScopes}
+              selectedCategories={selectedCategories}
+              selectedTags={selectedTags}
+              onTypesChange={setSelectedTypes}
+              onScopesChange={setSelectedScopes}
+              onCategoriesChange={setSelectedCategories}
+              onTagsChange={setSelectedTags}
+              onClearAll={clearPopoverFilters}
+            />
           </div>
         </div>
 
@@ -919,35 +783,69 @@ export default function KnowledgePage() {
         {activeFilterCount > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 px-4 py-2 border-b border-slate-100 bg-slate-50/30 text-[11px]">
             <span className="text-slate-400 font-medium mr-1">Đang lọc:</span>
-            {typeFilter !== "all" && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200/80 px-2 py-0.5 font-medium text-slate-700">
-                <span>{TYPE_BADGE_META[typeFilter].label}</span>
-                <button type="button" onClick={() => setTypeFilter("all")} className="text-slate-400 hover:text-slate-800 cursor-pointer"><X className="h-3 w-3" /></button>
+            {selectedTypes.map((type) => (
+              <span
+                key={`chip-type-${type}`}
+                className="inline-flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200/80 px-2 py-0.5 font-medium text-slate-700"
+              >
+                <span>{TYPE_BADGE_META[type].label}</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedTypes((prev) => prev.filter((t) => t !== type))}
+                  className="text-slate-400 hover:text-slate-800 cursor-pointer"
+                >
+                  <X className="h-3 w-3" />
+                </button>
               </span>
-            )}
-            {scopeFilter !== "all" && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200/80 px-2 py-0.5 font-medium text-slate-700">
-                <span>
-                  {scopeFilter === "mine" ? "Bài của tôi" : scopeFilter === "draft" ? "Bản nháp" : "Nội bộ UX"}
-                </span>
-                <button type="button" onClick={() => setScopeFilter("all")} className="text-slate-400 hover:text-slate-800 cursor-pointer"><X className="h-3 w-3" /></button>
+            ))}
+            {selectedScopes.map((scope) => (
+              <span
+                key={`chip-scope-${scope}`}
+                className="inline-flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200/80 px-2 py-0.5 font-medium text-slate-700"
+              >
+                <span>{KNOWLEDGE_SCOPE_LABELS[scope]}</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedScopes((prev) => prev.filter((s) => s !== scope))}
+                  className="text-slate-400 hover:text-slate-800 cursor-pointer"
+                >
+                  <X className="h-3 w-3" />
+                </button>
               </span>
-            )}
-            {categoryFilter !== "all" && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200/80 px-2 py-0.5 font-medium text-slate-700">
-                <span>{categoryFilter}</span>
-                <button type="button" onClick={() => setCategoryFilter("all")} className="text-slate-400 hover:text-slate-800 cursor-pointer"><X className="h-3 w-3" /></button>
+            ))}
+            {selectedCategories.map((cat) => (
+              <span
+                key={`chip-cat-${cat}`}
+                className="inline-flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200/80 px-2 py-0.5 font-medium text-slate-700"
+              >
+                <span>{cat}</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategories((prev) => prev.filter((c) => c !== cat))}
+                  className="text-slate-400 hover:text-slate-800 cursor-pointer"
+                >
+                  <X className="h-3 w-3" />
+                </button>
               </span>
-            )}
-            {tagFilter !== "all" && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-violet-50 border border-violet-200/80 px-2 py-0.5 font-medium text-violet-700">
-                <span>#{tagFilter}</span>
-                <button type="button" onClick={() => setTagFilter("all")} className="text-violet-400 hover:text-violet-800 cursor-pointer"><X className="h-3 w-3" /></button>
+            ))}
+            {selectedTags.map((tag) => (
+              <span
+                key={`chip-tag-${tag}`}
+                className="inline-flex items-center gap-1 rounded-md bg-violet-50 border border-violet-200/80 px-2 py-0.5 font-medium text-violet-700"
+              >
+                <span>#{tag}</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedTags((prev) => prev.filter((t) => t !== tag))}
+                  className="text-violet-400 hover:text-violet-800 cursor-pointer"
+                >
+                  <X className="h-3 w-3" />
+                </button>
               </span>
-            )}
+            ))}
             <button
               type="button"
-              onClick={clearAllFilters}
+              onClick={clearPopoverFilters}
               className="text-blue-600 hover:text-blue-700 font-semibold ml-1 cursor-pointer"
             >
               Xóa bộ lọc
