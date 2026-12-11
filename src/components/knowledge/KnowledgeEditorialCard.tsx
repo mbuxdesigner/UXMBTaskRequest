@@ -184,7 +184,7 @@ export function KnowledgeEditorialCard({
       onClick={onOpen}
       style={{ backgroundColor: `rgb(${r}, ${g}, ${b})` }}
       className={cn(
-        "group relative isolate flex h-full min-h-[15rem] sm:min-h-[17rem] lg:min-h-[18.75rem] flex-col overflow-hidden rounded-2xl border border-black/10 p-0 shadow-sm hover:shadow-md transition-shadow cursor-pointer",
+        "group relative isolate flex w-full aspect-[4/4.3] sm:aspect-[4/4.6] min-h-[18.5rem] flex-col overflow-hidden rounded-2xl border border-black/10 p-0 shadow-sm hover:shadow-md transition-shadow cursor-pointer",
         item.pinned && "ring-1 ring-amber-400/50",
       )}
     >
@@ -218,7 +218,7 @@ export function KnowledgeEditorialCard({
       />
 
       {/* Card Content Overlay */}
-      <div className="relative z-20 flex h-full min-h-[15rem] sm:min-h-[17rem] lg:min-h-[18.75rem] flex-col justify-between p-4 sm:p-5">
+      <div className="relative z-20 flex flex-1 flex-col justify-between p-4 sm:p-5">
         {/* Top row: white pill badge + capability pills */}
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-white/95 hover:bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-900 shadow-sm shadow-black/10 transition-colors">

@@ -753,7 +753,7 @@ export default function KnowledgePage() {
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
+              <div className="grid grid-cols-1 sm:grid-cols-[repeat(auto-fill,minmax(250px,296px))] gap-4 sm:gap-5">
                 {pinnedItems.map((item) => (
                   <KnowledgeEditorialCard
                     key={item.id}
@@ -779,7 +779,7 @@ export default function KnowledgePage() {
                   <div className="h-px flex-1 bg-slate-200/70" />
                 </div>
               )}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
+              <div className="grid grid-cols-1 sm:grid-cols-[repeat(auto-fill,minmax(250px,296px))] gap-4 sm:gap-5">
                 {regularItems.map((item) => (
                   <KnowledgeEditorialCard
                     key={item.id}
