@@ -20,12 +20,23 @@ const STORAGE_INDEX_KEY = "ux_mb_knowledge_index_v1"
 const STORAGE_ITEM_PREFIX = "ux_mb_knowledge_item_v1_"
 const STORAGE_DELETED_KEY = "ux_mb_knowledge_deleted_v1"
 
+const SEED_TITLE_BY_ARTIFACT_ID: Record<string, string> = {
+  "art-quy-trinh-7-khau": "Quy trình 7 khâu UX MBBank",
+  "art-design-handoff-spec": "Tiêu chuẩn Design Handoff cho Dev & PO",
+  "art-sla-po-pending": "Chính sách SLA & Cơ chế PO Pending",
+  "art-design-system-tokens": "MBBank Design System v3.0 Tokens",
+}
+
+function resolveSeedTitle(artifactId: string, fallbackName: string): string {
+  return SEED_TITLE_BY_ARTIFACT_ID[artifactId] || fallbackName.replace(/\.(md|json)$/i, "").replace(/[-_]+/g, " ")
+}
+
 function getSeedKnowledgeItems(): KnowledgeItem[] {
   const nowIso = "2026-10-01T09:00:00.000Z"
   const docSeeds: KnowledgeItem[] = SEED_UX_ARTIFACTS.map((art) => ({
     id: `kb-${art.id}`,
     type: "doc",
-    title: art.name.replace(/\.(md|json)$/i, "").replace(/[-_]+/g, " "),
+    title: resolveSeedTitle(art.id, art.name),
     summary: art.summary || "",
     category: art.tags?.includes("Design System") ? "Design System" : "Quy trình & Chuẩn",
     tags: art.tags || ["UX MBBank"],
@@ -118,7 +129,13 @@ export function getCachedKnowledgeIndex(session?: UserSession | null): Knowledge
   } catch {}
 
   const map = new Map<string, KnowledgeItemMeta>()
-  indexList.forEach((m) => map.set(m.id, m))
+  const seedTitleByKbId = new Map<string, string>()
+  seeds.forEach((s) => seedTitleByKbId.set(s.id, s.title))
+
+  indexList.forEach((m) => {
+    const upgradedTitle = m.isSeed ? seedTitleByKbId.get(m.id) : undefined
+    map.set(m.id, upgradedTitle ? { ...m, title: upgradedTitle } : m)
+  })
 
   seeds.forEach((seed) => {
     if (deleted.has(seed.id)) return
@@ -146,15 +163,20 @@ export function getCachedKnowledgeIndex(session?: UserSession | null): Knowledge
 
 export function getCachedKnowledgeItem(id: string): KnowledgeItem | null {
   if (!id) return null
+  const seed = getSeedKnowledgeItems().find((s) => s.id === id)
   try {
     const raw = localStorage.getItem(`${STORAGE_ITEM_PREFIX}${id}`)
     if (raw) {
       const parsed = JSON.parse(raw) as KnowledgeItem
-      if (parsed && parsed.id) return parsed
+      if (parsed && parsed.id) {
+        if (parsed.isSeed && seed) {
+          return { ...parsed, title: seed.title }
+        }
+        return parsed
+      }
     }
   } catch {}
 
-  const seed = getSeedKnowledgeItems().find((s) => s.id === id)
   return seed || null
 }
 

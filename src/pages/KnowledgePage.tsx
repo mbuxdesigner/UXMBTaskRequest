@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react"
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { motion, AnimatePresence } from "framer-motion"
 import {
   ArrowLeft,
   BarChart3,
@@ -7,11 +8,15 @@ import {
   ChevronDown,
   Edit3,
   FileText,
+  Filter,
   GitBranch,
+  LayoutGrid,
   Link2,
+  List,
   Lock,
   MessageSquare,
   Plus,
+  RefreshCw,
   Search,
   Shield,
   Trash2,
@@ -50,9 +55,11 @@ import { KnowledgeVisibilityBadge, KnowledgeVisibilityControl } from "@/componen
 import { KnowledgeCommentsSection } from "@/components/knowledge/KnowledgeCommentsSection"
 import PageHeader from "@/components/common/PageHeader"
 import { UserAvatar } from "@/components/common/UserAvatar"
+import { EmptyState } from "@/components/reui/empty-state"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { toast } from "@/components/ui/toast"
+import { springs } from "@/lib/motion"
 import { cn } from "@/lib/utils"
 
 function formatRelativeDate(iso: string): string {
@@ -84,20 +91,47 @@ function setHashItemId(id: string | null) {
   }
 }
 
+const TYPE_BADGE_META: Record<
+  KnowledgeType,
+  { label: string; icon: React.ComponentType<{ className?: string }>; badgeClass: string }
+> = {
+  doc: {
+    label: "Tài liệu",
+    icon: FileText,
+    badgeClass: "bg-blue-50 text-blue-700 border-blue-200/80",
+  },
+  canvas: {
+    label: "Canvas Flow",
+    icon: GitBranch,
+    badgeClass: "bg-violet-50 text-violet-700 border-violet-200/80",
+  },
+  dashboard: {
+    label: "Dashboard",
+    icon: BarChart3,
+    badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200/80",
+  },
+}
+
 export default function KnowledgePage() {
   const [session, setSession] = useState<UserSession | null>(() => getStoredSession())
   const [items, setItems] = useState<KnowledgeItemMeta[]>(() => getCachedKnowledgeIndex(getStoredSession()))
   const [activeItem, setActiveItem] = useState<KnowledgeItem | null>(null)
   const [isEditing, setIsEditing] = useState(false)
+  const [isRefreshing, setIsRefreshing] = useState(false)
   const [createMenuOpen, setCreateMenuOpen] = useState(false)
+  const [filterPopoverOpen, setFilterPopoverOpen] = useState(false)
   const [visibilityEditorOpen, setVisibilityEditorOpen] = useState(false)
 
-  // Filters
+  // View & Filters
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid")
   const [searchQuery, setSearchQuery] = useState("")
   const [typeFilter, setTypeFilter] = useState<"all" | KnowledgeType>("all")
   const [categoryFilter, setCategoryFilter] = useState<string>("all")
   const [tagFilter, setTagFilter] = useState<string>("all")
   const [scopeFilter, setScopeFilter] = useState<"all" | "mine" | "draft" | "internal">("all")
+
+  const createMenuRef = useRef<HTMLDivElement>(null)
+  const filterPopoverRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const syncAuth = () => setSession(getStoredSession())
@@ -105,13 +139,31 @@ export default function KnowledgePage() {
     return () => window.removeEventListener("auth_session_changed", syncAuth)
   }, [])
 
-  const refreshIndex = useCallback(async () => {
-    const list = await fetchKnowledgeIndexFromCloud(getStoredSession())
-    setItems(list)
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (createMenuRef.current && !createMenuRef.current.contains(e.target as Node)) {
+        setCreateMenuOpen(false)
+      }
+      if (filterPopoverRef.current && !filterPopoverRef.current.contains(e.target as Node)) {
+        setFilterPopoverOpen(false)
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside)
+    return () => document.removeEventListener("mousedown", handleClickOutside)
+  }, [])
+
+  const refreshIndex = useCallback(async (showSpinner = false) => {
+    if (showSpinner) setIsRefreshing(true)
+    try {
+      const list = await fetchKnowledgeIndexFromCloud(getStoredSession())
+      setItems(list)
+    } finally {
+      if (showSpinner) setIsRefreshing(false)
+    }
   }, [])
 
   useEffect(() => {
-    refreshIndex()
+    refreshIndex(false)
   }, [refreshIndex])
 
   const openItemById = useCallback(async (id: string) => {
@@ -140,9 +192,26 @@ export default function KnowledgePage() {
 
   const canCreate = canCreateKnowledge(session?.role)
 
+  const visibleItems = useMemo(
+    () => items.filter((item) => canViewKnowledgeItem(session, item)),
+    [items, session],
+  )
+
+  const typeCounts = useMemo(() => {
+    let doc = 0
+    let canvas = 0
+    let dashboard = 0
+    visibleItems.forEach((it) => {
+      if (it.type === "doc") doc += 1
+      else if (it.type === "canvas") canvas += 1
+      else if (it.type === "dashboard") dashboard += 1
+    })
+    return { all: visibleItems.length, doc, canvas, dashboard }
+  }, [visibleItems])
+
   const allTags = useMemo(() => {
     const counts = new Map<string, number>()
-    items.forEach((it) => {
+    visibleItems.forEach((it) => {
       ;(it.tags || []).forEach((t) => {
         counts.set(t, (counts.get(t) || 0) + 1)
       })
@@ -151,7 +220,7 @@ export default function KnowledgePage() {
       .sort((a, b) => b[1] - a[1])
       .slice(0, 12)
       .map(([tag]) => tag)
-  }, [items])
+  }, [visibleItems])
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -159,8 +228,7 @@ export default function KnowledgePage() {
       .map((e) => String(e || "").trim().toLowerCase())
       .filter(Boolean)
 
-    return items.filter((item) => {
-      if (!canViewKnowledgeItem(session, item)) return false
+    return visibleItems.filter((item) => {
       if (typeFilter !== "all" && item.type !== typeFilter) return false
       if (categoryFilter !== "all" && item.category !== categoryFilter) return false
       if (tagFilter !== "all" && !(item.tags || []).includes(tagFilter)) return false
@@ -177,7 +245,20 @@ export default function KnowledgePage() {
         .toLowerCase()
       return hay.includes(q)
     })
-  }, [categoryFilter, items, scopeFilter, searchQuery, session, tagFilter, typeFilter])
+  }, [categoryFilter, scopeFilter, searchQuery, session, tagFilter, typeFilter, visibleItems])
+
+  const activeFilterCount =
+    (categoryFilter !== "all" ? 1 : 0) +
+    (scopeFilter !== "all" ? 1 : 0) +
+    (tagFilter !== "all" ? 1 : 0)
+
+  const clearAllFilters = () => {
+    setSearchQuery("")
+    setTypeFilter("all")
+    setCategoryFilter("all")
+    setTagFilter("all")
+    setScopeFilter("all")
+  }
 
   const handleStartCreate = (type: "doc" | "canvas") => {
     setCreateMenuOpen(false)
@@ -226,7 +307,7 @@ export default function KnowledgePage() {
   }
 
   const handleDeleteItem = async (item: KnowledgeItem) => {
-    if (!window.confirm(`Xóa "${item.title}" khỏi Knowledge Hub?`)) return
+    if (!window.confirm(`Xóa "${item.title}" khỏi Knowledge?`)) return
     const res = await deleteKnowledgeItemToCloud(item)
     if (!res.success) {
       toast.error("Không thể xóa", res.message)
@@ -255,7 +336,7 @@ export default function KnowledgePage() {
 
     if (isEditing && activeItem.type === "doc") {
       return (
-        <div className="mx-auto w-full max-w-6xl space-y-4">
+        <div className="w-full space-y-5">
           <KnowledgeDocEditor
             initialItem={activeItem}
             onCancel={() => {
@@ -274,7 +355,7 @@ export default function KnowledgePage() {
 
     if (isEditing && activeItem.type === "canvas") {
       return (
-        <div className="mx-auto w-full max-w-6xl space-y-4">
+        <div className="w-full space-y-5">
           <KnowledgeCanvasEditor
             initialItem={activeItem}
             readOnly={false}
@@ -293,12 +374,13 @@ export default function KnowledgePage() {
     }
 
     const DashboardComponent = dashboardEntry?.component
+    const typeMeta = TYPE_BADGE_META[activeItem.type]
 
     return (
-      <div className="mx-auto w-full max-w-6xl space-y-5">
+      <div className="w-full space-y-5">
         {/* Top Detail Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3 shadow-2xs">
-          <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 shadow-xs">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
               variant="outline"
@@ -309,11 +391,15 @@ export default function KnowledgePage() {
                 setVisibilityEditorOpen(false)
                 setHashItemId(null)
               }}
-              className="h-8 gap-1.5 text-xs"
+              className="h-8 gap-1.5 rounded-lg text-xs"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              <span>Knowledge Hub</span>
+              <span>Knowledge</span>
             </Button>
+            <span className={cn("inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold", typeMeta.badgeClass)}>
+              <typeMeta.icon className="h-3 w-3" />
+              <span>{typeMeta.label}</span>
+            </span>
             {activeItem.status === "draft" && (
               <Badge variant="warning" size="xs">Bản nháp</Badge>
             )}
@@ -326,7 +412,7 @@ export default function KnowledgePage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={() => handleCopyLink(activeItem.id)} className="h-8 gap-1.5 text-xs">
+            <Button type="button" variant="outline" size="sm" onClick={() => handleCopyLink(activeItem.id)} className="h-8 gap-1.5 rounded-lg text-xs">
               <Link2 className="h-3.5 w-3.5" />
               <span>Copy link</span>
             </Button>
@@ -336,20 +422,20 @@ export default function KnowledgePage() {
                 variant="outline"
                 size="sm"
                 onClick={() => setVisibilityEditorOpen((v) => !v)}
-                className="h-8 gap-1.5 text-xs"
+                className="h-8 gap-1.5 rounded-lg text-xs"
               >
                 <Shield className="h-3.5 w-3.5 text-violet-600" />
                 <span>Chế độ xem</span>
               </Button>
             )}
             {canEdit && !activeItem.dashboardKey && (
-              <Button type="button" size="sm" onClick={() => setIsEditing(true)} className="h-8 gap-1.5 bg-slate-900 text-white hover:bg-slate-800 text-xs">
+              <Button type="button" size="sm" onClick={() => setIsEditing(true)} className="h-8 gap-1.5 rounded-lg bg-slate-900 text-white hover:bg-slate-800 text-xs">
                 <Edit3 className="h-3.5 w-3.5" />
                 <span>Chỉnh sửa</span>
               </Button>
             )}
             {canDelete && (
-              <Button type="button" variant="outline" size="sm" onClick={() => handleDeleteItem(activeItem)} className="h-8 gap-1.5 text-rose-600 hover:bg-rose-50 border-rose-200 text-xs">
+              <Button type="button" variant="outline" size="sm" onClick={() => handleDeleteItem(activeItem)} className="h-8 gap-1.5 rounded-lg text-rose-600 hover:bg-rose-50 border-rose-200 text-xs">
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>Xóa</span>
               </Button>
@@ -359,7 +445,7 @@ export default function KnowledgePage() {
 
         {/* Admin Visibility Editor for Hand-coded Dashboard */}
         {activeItem.dashboardKey && visibilityEditorOpen && canManageVis && (
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs space-y-3">
+          <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-900">Phân quyền xem Dashboard</span>
               <button type="button" onClick={() => setVisibilityEditorOpen(false)} className="text-slate-400 hover:text-slate-700 cursor-pointer"><X className="h-4 w-4" /></button>
@@ -385,7 +471,7 @@ export default function KnowledgePage() {
         )}
 
         {/* Title & Author Hero */}
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-2xs space-y-3">
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-6 shadow-xs space-y-3">
           {activeItem.coverUrl && (
             <img
               src={activeItem.coverUrl}
@@ -405,7 +491,7 @@ export default function KnowledgePage() {
           {activeItem.summary && (
             <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{activeItem.summary}</p>
           )}
-          <div className="pt-2 flex flex-wrap items-center gap-3 text-xs text-slate-500 border-t border-slate-100">
+          <div className="pt-2.5 flex flex-wrap items-center gap-3 text-xs text-slate-500 border-t border-slate-100">
             <div className="flex items-center gap-2">
               <UserAvatar name={activeItem.authorName} avatarUrl={activeItem.authorAvatar} size="xs" />
               <span className="font-semibold text-slate-800">{activeItem.authorName}</span>
@@ -418,13 +504,13 @@ export default function KnowledgePage() {
         {/* Body by Type */}
         {activeItem.type === "doc" && (
           <div className={cn("grid gap-5", tocHeadings.length > 0 ? "grid-cols-1 lg:grid-cols-12" : "grid-cols-1")}>
-            <article className={cn("rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-7 shadow-2xs", tocHeadings.length > 0 ? "lg:col-span-9" : "")}>
+            <article className={cn("rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-7 shadow-xs", tocHeadings.length > 0 ? "lg:col-span-9" : "")}>
               <KnowledgeDocRenderer markdown={activeItem.content || ""} />
             </article>
 
             {tocHeadings.length > 0 && (
               <aside className="lg:col-span-3">
-                <div className="sticky top-20 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs space-y-2">
+                <div className="sticky top-20 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs space-y-2">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">Mục lục</h4>
                   <nav className="space-y-1">
                     {tocHeadings.map((h) => (
@@ -499,287 +585,568 @@ export default function KnowledgePage() {
     )
   }
 
-  // ─── LIBRARY CARD GRID VIEW ─────────────────────────────────────────────────
+  // ─── LIBRARY VIEW (UNIFIED REUI / FLUX AGENTOPS FRAME) ──────────────────────
+  const typeTabs: Array<{ id: "all" | KnowledgeType; label: string; count: number }> = [
+    { id: "all", label: "Tất cả", count: typeCounts.all },
+    { id: "doc", label: "Tài liệu", count: typeCounts.doc },
+    { id: "canvas", label: "Canvas Flow", count: typeCounts.canvas },
+    { id: "dashboard", label: "Dashboard", count: typeCounts.dashboard },
+  ]
+
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-5">
+    <div className="w-full space-y-6">
       <PageHeader
-        breadcrumb={{ parent: "Resources", current: "Knowledge" }}
-        title="Knowledge Hub"
-        subtitle="Kho tài liệu quy chuẩn, Canvas kéo-thả flow và Dashboard báo cáo của đội ngũ UX"
+        breadcrumb={{ parent: "MBBank UX Platform", current: "Knowledge" }}
+        title="Knowledge"
+        subtitle={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span>
+              <strong className="font-bold text-slate-800 tabular-nums">{typeCounts.all}</strong> nội dung hiển thị
+            </span>
+            <span className="mx-0.5 text-slate-300">•</span>
+            <span>{typeCounts.doc} tài liệu</span>
+            <span className="mx-0.5 text-slate-300">•</span>
+            <span>{typeCounts.canvas} canvas flow</span>
+            <span className="mx-0.5 text-slate-300">•</span>
+            <span>{typeCounts.dashboard} dashboard</span>
+          </div>
+        }
         actions={
-          canCreate ? (
-            <div className="relative">
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => setCreateMenuOpen((v) => !v)}
-                className="h-9 gap-1.5 rounded-xl bg-slate-900 text-white hover:bg-slate-800 text-xs font-semibold"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Tạo mới</span>
-                <ChevronDown className="h-3.5 w-3.5 opacity-80" />
-              </Button>
-              {createMenuOpen && (
-                <div className="absolute right-0 mt-1.5 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg z-30">
-                  <button
-                    type="button"
-                    onClick={() => handleStartCreate("doc")}
-                    className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-800 hover:bg-slate-100 cursor-pointer"
-                  >
-                    <FileText className="h-4 w-4 text-blue-600 shrink-0" />
-                    <div>
-                      <p className="font-semibold">Tài liệu (Doc)</p>
-                      <p className="text-[11px] text-slate-500">Markdown, bảng, Mermaid</p>
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleStartCreate("canvas")}
-                    className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-800 hover:bg-slate-100 cursor-pointer"
-                  >
-                    <GitBranch className="h-4 w-4 text-violet-600 shrink-0" />
-                    <div>
-                      <p className="font-semibold">Canvas Flow</p>
-                      <p className="text-[11px] text-slate-500">Kéo-thả sơ đồ luồng</p>
-                    </div>
-                  </button>
-                </div>
-              )}
-            </div>
-          ) : null
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              tactile
+              onClick={() => refreshIndex(true)}
+              disabled={isRefreshing}
+              className="h-9 rounded-lg border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+            >
+              <RefreshCw className={cn("h-3.5 w-3.5 text-slate-500", isRefreshing && "animate-spin text-slate-900")} />
+              <span>{isRefreshing ? "Đang làm mới..." : "Làm mới"}</span>
+            </Button>
+
+            {canCreate && (
+              <div className="relative" ref={createMenuRef}>
+                <Button
+                  type="button"
+                  size="sm"
+                  tactile
+                  onClick={() => setCreateMenuOpen((v) => !v)}
+                  className="h-9 gap-1.5 rounded-lg bg-slate-900 text-white hover:bg-slate-800 text-xs font-semibold shadow-2xs cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Tạo mới</span>
+                  <ChevronDown className="h-3.5 w-3.5 opacity-80" />
+                </Button>
+                {createMenuOpen && (
+                  <div className="absolute right-0 mt-1.5 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg z-30">
+                    <button
+                      type="button"
+                      onClick={() => handleStartCreate("doc")}
+                      className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-800 hover:bg-slate-100 cursor-pointer"
+                    >
+                      <FileText className="h-4 w-4 text-blue-600 shrink-0" />
+                      <div>
+                        <p className="font-semibold">Tài liệu (Doc)</p>
+                        <p className="text-[11px] text-slate-500">Markdown, bảng, Mermaid</p>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleStartCreate("canvas")}
+                      className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-800 hover:bg-slate-100 cursor-pointer"
+                    >
+                      <GitBranch className="h-4 w-4 text-violet-600 shrink-0" />
+                      <div>
+                        <p className="font-semibold">Canvas Flow</p>
+                        <p className="text-[11px] text-slate-500">Kéo-thả sơ đồ luồng</p>
+                      </div>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         }
       />
 
-      {/* Filter & Search Bar */}
-      <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Type Tabs */}
-          <div className="bg-slate-100 p-1 rounded-xl flex flex-wrap items-center gap-1">
-            {(
-              [
-                { id: "all", label: "Tất cả", icon: BookOpen },
-                { id: "doc", label: "Doc", icon: FileText },
-                { id: "canvas", label: "Canvas Flow", icon: GitBranch },
-                { id: "dashboard", label: "Dashboard", icon: BarChart3 },
-              ] as const
-            ).map((tab) => {
-              const Icon = tab.icon
-              const active = typeFilter === tab.id
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setTypeFilter(tab.id)}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer",
-                    active ? "bg-white text-slate-950 shadow-2xs" : "text-slate-600 hover:text-slate-900",
-                  )}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{tab.label}</span>
-                </button>
-              )
-            })}
-          </div>
-
-          {/* Search + Category + Scope */}
-          <div className="flex flex-wrap items-center gap-2 flex-1 justify-end min-w-[260px]">
-            <div className="flex items-center h-9 rounded-xl border border-slate-200 bg-slate-50/70 focus-within:bg-white focus-within:border-slate-400 px-3 gap-2 w-full sm:w-64">
-              <Search className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tìm tài liệu, tag, tác giả..."
-                className="w-full bg-transparent text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none"
-              />
-              {searchQuery && (
-                <button type="button" onClick={() => setSearchQuery("")} className="text-slate-400 hover:text-slate-700 cursor-pointer">
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="h-9 rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs font-medium text-slate-700 focus:outline-none"
-            >
-              <option value="all">Mọi danh mục</option>
-              {KNOWLEDGE_CATEGORIES.map((c) => (
-                <option key={c} value={c}>{c}</option>
-              ))}
-            </select>
-
-            <select
-              value={scopeFilter}
-              onChange={(e) => setScopeFilter(e.target.value as any)}
-              className="h-9 rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs font-medium text-slate-700 focus:outline-none"
-            >
-              <option value="all">Phạm vi: Tất cả</option>
-              <option value="mine">Bài của tôi</option>
-              {canCreate && <option value="draft">Bản nháp</option>}
-              <option value="internal">Nội bộ UX</option>
-            </select>
-          </div>
-        </div>
-
-        {/* Tag Filter Chips */}
-        {allTags.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
-            <span className="text-[11px] font-semibold text-slate-400 mr-1">Tags:</span>
-            <button
-              type="button"
-              onClick={() => setTagFilter("all")}
-              className={cn(
-                "rounded-lg px-2 py-0.5 text-[11px] font-medium cursor-pointer transition-colors",
-                tagFilter === "all" ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200",
-              )}
-            >
-              Tất cả
-            </button>
-            {allTags.map((tag) => (
+      {/* Unified Frame Container matching TrackRequestPage */}
+      <div
+        data-slot="frame"
+        className="relative flex flex-col bg-white rounded-2xl border border-slate-200/90 shadow-xs"
+      >
+        {/* Top Underline Tabs */}
+        <div
+          role="tablist"
+          aria-label="Phân loại nội dung Knowledge"
+          className="flex items-center gap-5 px-4 sm:px-5 border-b border-slate-200/80 bg-white rounded-t-2xl overflow-x-auto select-none"
+        >
+          {typeTabs.map((tab) => {
+            const isActive = typeFilter === tab.id
+            return (
               <button
-                key={tag}
+                key={tab.id}
+                role="tab"
                 type="button"
-                onClick={() => setTagFilter(tagFilter === tag ? "all" : tag)}
+                aria-selected={isActive}
+                onClick={() => setTypeFilter(tab.id)}
                 className={cn(
-                  "rounded-lg px-2 py-0.5 text-[11px] font-medium cursor-pointer transition-colors",
-                  tagFilter === tag ? "bg-violet-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200",
+                  "relative py-3 text-[13px] flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer",
+                  isActive ? "font-semibold text-slate-900" : "font-medium text-slate-500 hover:text-slate-800",
                 )}
               >
-                #{tag}
+                <span>{tab.label}</span>
+                <span
+                  className={cn(
+                    "inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 rounded-full text-[11px] font-medium transition-colors tabular-nums",
+                    isActive ? "bg-slate-100 text-slate-900 font-semibold" : "bg-slate-100/80 text-slate-500",
+                  )}
+                >
+                  {tab.count}
+                </span>
+                {isActive && (
+                  <motion.div
+                    layoutId="knowledge-type-tab-underline"
+                    transition={springs.indicator}
+                    className="absolute left-0 right-0 bottom-0 h-[2px] bg-slate-900 rounded-full"
+                  />
+                )}
               </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Card Grid */}
-      {filteredItems.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center space-y-2">
-          <BookOpen className="h-8 w-8 text-slate-300 mx-auto" />
-          <p className="text-sm font-semibold text-slate-800">Không tìm thấy nội dung phù hợp</p>
-          <p className="text-xs text-slate-500">Thử thay đổi bộ lọc hoặc tạo mới tài liệu đầu tiên.</p>
+            )
+          })}
         </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {filteredItems.map((item) => {
-            const dashMeta = item.dashboardKey ? getKnowledgeDashboardByKey(item.dashboardKey) : undefined
-            return (
-              <div
-                key={item.id}
-                onClick={() => openItemById(item.id)}
-                className="group rounded-2xl border border-slate-200/80 bg-white overflow-hidden shadow-2xs hover:border-slate-300 hover:shadow-sm transition-all cursor-pointer flex flex-col"
+
+        {/* Toolbar (Search + Filter Popover + View Switcher) */}
+        <div className="flex flex-col gap-2.5 bg-slate-50/50 px-3 sm:px-4 py-2.5 border-b border-slate-200/80 lg:flex-row lg:items-center lg:justify-between relative z-20">
+          <div className="relative flex items-center rounded-lg border border-transparent bg-slate-100/70 hover:bg-slate-100 focus-within:bg-white focus-within:border-slate-300 focus-within:ring-2 focus-within:ring-slate-900/5 h-8 w-full min-w-0 sm:max-w-xs focus-within:sm:max-w-sm transition-all duration-200">
+            <div className="flex items-center justify-center pl-3 text-slate-400">
+              <Search className="size-3.5" />
+            </div>
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm tài liệu, tag, tác giả..."
+              className="h-8 w-full border-0 bg-transparent px-2.5 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+            />
+            <AnimatePresence>
+              {searchQuery && (
+                <motion.button
+                  type="button"
+                  initial={{ opacity: 0, scale: 0.7 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.7 }}
+                  onClick={() => setSearchQuery("")}
+                  className="mr-2 text-slate-400 hover:text-slate-600 cursor-pointer p-0.5"
+                  title="Xóa tìm kiếm"
+                >
+                  <X className="size-3.5" />
+                </motion.button>
+              )}
+            </AnimatePresence>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+            {/* Bộ lọc Popover */}
+            <div className="relative" ref={filterPopoverRef}>
+              <button
+                type="button"
+                onClick={() => setFilterPopoverOpen((v) => !v)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 h-8 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer",
+                  activeFilterCount > 0 || filterPopoverOpen
+                    ? "border-slate-900 bg-slate-900 text-white"
+                    : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50",
+                )}
               >
-                {/* Visual Preview Header */}
-                {item.type === "dashboard" ? (
-                  <div className="h-28 bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950 p-4 flex flex-col justify-between text-white">
-                    <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2 py-0.5 text-[10.5px] font-semibold">
-                        <BarChart3 className="h-3 w-3 text-blue-300" />
-                        Dashboard
-                      </span>
-                      <div className="flex items-end gap-1 h-5">
-                        <span className="w-1.5 h-2.5 rounded-xs bg-blue-400/80" />
-                        <span className="w-1.5 h-4 rounded-xs bg-emerald-400/90" />
-                        <span className="w-1.5 h-3 rounded-xs bg-violet-400/80" />
-                        <span className="w-1.5 h-5 rounded-xs bg-blue-300" />
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-3 text-[11px] text-slate-200">
-                      {(dashMeta?.previewMetrics || KNOWLEDGE_DASHBOARDS[0]?.previewMetrics || []).map((m) => (
-                        <div key={m.label} className="rounded-lg bg-white/10 px-2.5 py-1">
-                          <span className="text-slate-300 mr-1">{m.label}:</span>
-                          <strong className="text-white">{m.value}</strong>
-                        </div>
+                <Filter className="h-3.5 w-3.5" />
+                <span>Bộ lọc</span>
+                {activeFilterCount > 0 && (
+                  <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-white/20 px-1 text-[10px] font-bold">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
+
+              {filterPopoverOpen && (
+                <div className="absolute right-0 mt-1.5 w-80 sm:w-96 rounded-2xl border border-slate-200 bg-white p-4 shadow-xl z-30 space-y-3.5">
+                  <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                    <span className="text-xs font-bold text-slate-900">Lọc nội dung Knowledge</span>
+                    {activeFilterCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={clearAllFilters}
+                        className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+                      >
+                        Đặt lại tất cả
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Scope */}
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-semibold text-slate-500">Phạm vi</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          { id: "all", label: "Tất cả" },
+                          { id: "mine", label: "Bài của tôi" },
+                          ...(canCreate ? [{ id: "draft" as const, label: "Bản nháp" }] : []),
+                          { id: "internal", label: "Nội bộ UX" },
+                        ] satisfies Array<{ id: "all" | "mine" | "draft" | "internal"; label: string }>
+                      ).map((sc) => (
+                        <button
+                          key={sc.id}
+                          type="button"
+                          onClick={() => setScopeFilter(sc.id)}
+                          className={cn(
+                            "rounded-lg px-2.5 py-1 text-[11px] font-medium border cursor-pointer transition-colors",
+                            scopeFilter === sc.id
+                              ? "border-slate-900 bg-slate-900 text-white"
+                              : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100",
+                          )}
+                        >
+                          {sc.label}
+                        </button>
                       ))}
                     </div>
                   </div>
-                ) : item.type === "canvas" ? (
-                  <div
-                    className="h-28 bg-slate-50/90 border-b border-slate-100 p-3 flex flex-col justify-between"
-                    style={{ backgroundImage: "radial-gradient(#CBD5E1 1px, transparent 1px)", backgroundSize: "14px 14px" }}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1 rounded-md bg-violet-100/90 text-violet-700 px-2 py-0.5 text-[10.5px] font-semibold">
-                        <GitBranch className="h-3 w-3" />
-                        Canvas Flow
-                      </span>
-                      <span className="text-[11px] font-medium text-slate-500">
-                        {item.previewNodes ?? 0} khối · {item.previewEdges ?? 0} nối
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-center gap-2 py-1">
-                      <span className="h-6 w-14 rounded-lg border border-emerald-300 bg-white shadow-2xs" />
-                      <span className="h-0.5 w-4 bg-slate-400" />
-                      <span className="h-6 w-16 rounded-lg border border-blue-300 bg-white shadow-2xs" />
-                      <span className="h-0.5 w-4 bg-slate-400" />
-                      <span className="h-6 w-14 rounded-lg border border-amber-300 bg-white shadow-2xs" />
-                    </div>
-                  </div>
-                ) : item.coverUrl ? (
-                  <img src={item.coverUrl} alt={item.title} className="h-28 w-full object-cover border-b border-slate-100" />
-                ) : (
-                  <div className="h-28 bg-gradient-to-br from-blue-50/70 via-white to-violet-50/60 border-b border-slate-100 p-4 flex flex-col justify-between">
-                    <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1 rounded-md bg-blue-100/80 text-blue-700 px-2 py-0.5 text-[10.5px] font-semibold">
-                        <FileText className="h-3 w-3" />
-                        Doc
-                      </span>
-                      {item.aiEnabled && item.status === "published" && (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-violet-100 text-violet-700 px-1.5 py-0.5 text-[10px] font-semibold">
-                          <Bot className="h-3 w-3" />
-                          AI
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[11px] text-slate-500 line-clamp-2 leading-relaxed">
-                      {item.summary || "Tài liệu chuẩn hóa và hướng dẫn thực hành UX MBBank."}
-                    </p>
-                  </div>
-                )}
 
-                {/* Card Body */}
-                <div className="p-4 flex-1 flex flex-col justify-between gap-3">
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[10.5px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded-md">
-                        {item.category}
-                      </span>
-                      {item.status === "draft" && (
-                        <Badge variant="warning" size="xs">Nháp</Badge>
-                      )}
-                      <KnowledgeVisibilityBadge visibility={item.visibility} allowedRoles={item.allowedRoles} compact />
+                  {/* Category */}
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-semibold text-slate-500">Danh mục</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setCategoryFilter("all")}
+                        className={cn(
+                          "rounded-lg px-2.5 py-1 text-[11px] font-medium border cursor-pointer transition-colors",
+                          categoryFilter === "all"
+                            ? "border-slate-900 bg-slate-900 text-white"
+                            : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100",
+                        )}
+                      >
+                        Mọi danh mục
+                      </button>
+                      {KNOWLEDGE_CATEGORIES.map((cat) => (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setCategoryFilter(categoryFilter === cat ? "all" : cat)}
+                          className={cn(
+                            "rounded-lg px-2.5 py-1 text-[11px] font-medium border cursor-pointer transition-colors",
+                            categoryFilter === cat
+                              ? "border-slate-900 bg-slate-900 text-white"
+                              : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100",
+                          )}
+                        >
+                          {cat}
+                        </button>
+                      ))}
                     </div>
-                    <h3 className="text-sm font-bold text-slate-900 line-clamp-2 group-hover:text-blue-600 transition-colors leading-snug">
-                      {item.title}
-                    </h3>
-                    {item.summary && (
-                      <p className="text-xs text-slate-500 line-clamp-2 leading-relaxed">{item.summary}</p>
+                  </div>
+
+                  {/* Tags */}
+                  {allTags.length > 0 && (
+                    <div className="space-y-1.5">
+                      <span className="text-[11px] font-semibold text-slate-500">Tags phổ biến</span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {allTags.map((tag) => (
+                          <button
+                            key={tag}
+                            type="button"
+                            onClick={() => setTagFilter(tagFilter === tag ? "all" : tag)}
+                            className={cn(
+                              "rounded-lg px-2 py-0.5 text-[11px] font-medium border cursor-pointer transition-colors",
+                              tagFilter === tag
+                                ? "border-violet-600 bg-violet-600 text-white"
+                                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50",
+                            )}
+                          >
+                            #{tag}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Segmented View Mode Switcher: Lưới | Danh sách */}
+            <div className="flex items-center rounded-lg bg-slate-100/90 p-0.5 border border-slate-200/80 text-xs select-none">
+              <button
+                type="button"
+                onClick={() => setViewMode("grid")}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition-all cursor-pointer",
+                  viewMode === "grid" ? "bg-white text-slate-900 shadow-2xs" : "text-slate-600 hover:text-slate-900",
+                )}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                <span>Lưới</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("list")}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition-all cursor-pointer",
+                  viewMode === "list" ? "bg-white text-slate-900 shadow-2xs" : "text-slate-600 hover:text-slate-900",
+                )}
+              >
+                <List className="h-3.5 w-3.5" />
+                <span>Danh sách</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Active Filter Chips (only when filtered) */}
+        {activeFilterCount > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 px-4 py-2 border-b border-slate-100 bg-slate-50/30 text-[11px]">
+            <span className="text-slate-400 font-medium mr-1">Đang lọc:</span>
+            {scopeFilter !== "all" && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200/80 px-2 py-0.5 font-medium text-slate-700">
+                <span>
+                  {scopeFilter === "mine" ? "Bài của tôi" : scopeFilter === "draft" ? "Bản nháp" : "Nội bộ UX"}
+                </span>
+                <button type="button" onClick={() => setScopeFilter("all")} className="text-slate-400 hover:text-slate-800 cursor-pointer"><X className="h-3 w-3" /></button>
+              </span>
+            )}
+            {categoryFilter !== "all" && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200/80 px-2 py-0.5 font-medium text-slate-700">
+                <span>{categoryFilter}</span>
+                <button type="button" onClick={() => setCategoryFilter("all")} className="text-slate-400 hover:text-slate-800 cursor-pointer"><X className="h-3 w-3" /></button>
+              </span>
+            )}
+            {tagFilter !== "all" && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-violet-50 border border-violet-200/80 px-2 py-0.5 font-medium text-violet-700">
+                <span>#{tagFilter}</span>
+                <button type="button" onClick={() => setTagFilter("all")} className="text-violet-400 hover:text-violet-800 cursor-pointer"><X className="h-3 w-3" /></button>
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="text-blue-600 hover:text-blue-700 font-semibold ml-1 cursor-pointer"
+            >
+              Xóa bộ lọc
+            </button>
+          </div>
+        )}
+
+        {/* Content Body */}
+        {filteredItems.length === 0 ? (
+          <div className="p-6">
+            <EmptyState
+              title="Chưa có nội dung phù hợp"
+              description="Thử thay đổi từ khóa tìm kiếm, bộ lọc hoặc tạo mới tài liệu / Canvas Flow đầu tiên."
+              primaryAction={
+                canCreate
+                  ? {
+                      label: "Tạo tài liệu mới",
+                      onClick: () => handleStartCreate("doc"),
+                      icon: <Plus className="w-4 h-4" />,
+                    }
+                  : undefined
+              }
+              secondaryAction={
+                activeFilterCount > 0 || searchQuery
+                  ? {
+                      label: "Xóa bộ lọc",
+                      onClick: clearAllFilters,
+                    }
+                  : undefined
+              }
+            />
+          </div>
+        ) : viewMode === "list" ? (
+          <div className="divide-y divide-slate-100">
+            {filteredItems.map((item) => {
+              const typeMeta = TYPE_BADGE_META[item.type]
+              return (
+                <div
+                  key={item.id}
+                  onClick={() => openItemById(item.id)}
+                  className="group flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 px-4 sm:px-5 py-3.5 hover:bg-slate-50/80 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <span className={cn("inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold shrink-0", typeMeta.badgeClass)}>
+                      <typeMeta.icon className="h-3 w-3" />
+                      <span>{typeMeta.label}</span>
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <h3 className="text-sm font-bold text-slate-900 truncate group-hover:text-[#1057FB] transition-colors">
+                          {item.title}
+                        </h3>
+                        {item.status === "draft" && <Badge variant="warning" size="xs">Nháp</Badge>}
+                        {item.aiEnabled && item.status === "published" && (
+                          <Badge variant="purple" size="xs" icon={<Bot className="h-3 w-3" />}>AI</Badge>
+                        )}
+                      </div>
+                      {item.summary && (
+                        <p className="text-xs text-slate-500 truncate mt-0.5">{item.summary}</p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3 shrink-0 text-[11px] text-slate-500">
+                    <span className="hidden md:inline-block rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-600">
+                      {item.category}
+                    </span>
+                    <KnowledgeVisibilityBadge visibility={item.visibility} allowedRoles={item.allowedRoles} compact />
+                    <div className="hidden sm:flex items-center gap-1.5">
+                      <UserAvatar name={item.authorName} avatarUrl={item.authorAvatar} size="xs" />
+                      <span className="font-medium text-slate-700 max-w-[110px] truncate">{item.authorName}</span>
+                    </div>
+                    <span className="tabular-nums">{formatRelativeDate(item.updatedAt)}</span>
+                    <span className="inline-flex items-center gap-1 text-slate-400">
+                      {item.commentsLocked ? <Lock className="h-3 w-3 text-amber-500" /> : <MessageSquare className="h-3 w-3" />}
+                      <span className="tabular-nums">{item.commentCount || 0}</span>
+                    </span>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        ) : (
+          <div className="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
+            {filteredItems.map((item) => {
+              const typeMeta = TYPE_BADGE_META[item.type]
+              const dashMeta = item.dashboardKey ? getKnowledgeDashboardByKey(item.dashboardKey) : undefined
+
+              return (
+                <div
+                  key={item.id}
+                  onClick={() => openItemById(item.id)}
+                  className="group bg-white border border-slate-200/90 rounded-2xl p-5 shadow-2xs hover:shadow-md hover:border-slate-300 transition-all cursor-pointer flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-3">
+                    {/* Top Row: Type + Category + Visibility/AI */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className={cn("inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold shrink-0", typeMeta.badgeClass)}>
+                          <typeMeta.icon className="h-3 w-3" />
+                          <span>{typeMeta.label}</span>
+                        </span>
+                        <span className="text-[11px] font-medium text-slate-400 truncate">
+                          · {item.category}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        {item.status === "draft" && (
+                          <Badge variant="warning" size="xs">Nháp</Badge>
+                        )}
+                        {item.aiEnabled && item.status === "published" && (
+                          <span
+                            title="Đã bật cho AI Chats tham khảo"
+                            className="inline-flex items-center gap-0.5 rounded-md border border-violet-200/80 bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700"
+                          >
+                            <Bot className="h-2.5 w-2.5" />
+                            <span>AI</span>
+                          </span>
+                        )}
+                        <KnowledgeVisibilityBadge visibility={item.visibility} allowedRoles={item.allowedRoles} compact />
+                      </div>
+                    </div>
+
+                    {/* Title & Single Summary */}
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900 group-hover:text-[#1057FB] transition-colors leading-snug line-clamp-2">
+                        {item.title}
+                      </h3>
+                      {item.summary && (
+                        <p className="text-xs text-slate-500 mt-1.5 line-clamp-2 leading-relaxed">
+                          {item.summary}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Type-specific Clean Visual Block (Native ReUI soft tiles) */}
+                    {item.coverUrl && (
+                      <img
+                        src={item.coverUrl}
+                        alt={item.title}
+                        className="h-28 w-full object-cover rounded-xl border border-slate-100"
+                      />
+                    )}
+
+                    {item.type === "dashboard" && (
+                      <div className="grid grid-cols-2 gap-2 pt-1">
+                        {(dashMeta?.previewMetrics || KNOWLEDGE_DASHBOARDS[0]?.previewMetrics || []).slice(0, 2).map((m, idx) => (
+                          <div
+                            key={m.label}
+                            className={cn(
+                              "p-2.5 rounded-xl",
+                              idx === 0 ? "bg-slate-50" : "bg-blue-50/70",
+                            )}
+                          >
+                            <span className={cn("text-[10px] block font-medium", idx === 0 ? "text-slate-400" : "text-blue-500")}>
+                              {m.label}
+                            </span>
+                            <span className={cn("text-xs font-bold mt-0.5 block", idx === 0 ? "text-slate-800" : "text-blue-700")}>
+                              {m.value}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {item.type === "canvas" && (
+                      <div
+                        className="h-16 rounded-xl border border-slate-200/70 bg-slate-50/80 px-3 flex items-center justify-between"
+                        style={{ backgroundImage: "radial-gradient(#CBD5E1 1px, transparent 1px)", backgroundSize: "12px 12px" }}
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <span className="h-5 w-10 rounded-md border border-emerald-300 bg-white shadow-2xs" />
+                          <span className="h-0.5 w-3 bg-slate-300" />
+                          <span className="h-5 w-12 rounded-md border border-blue-300 bg-white shadow-2xs" />
+                          <span className="h-0.5 w-3 bg-slate-300" />
+                          <span className="h-5 w-10 rounded-md border border-amber-300 bg-white shadow-2xs" />
+                        </div>
+                        <span className="text-[11px] font-semibold text-slate-500 bg-white/90 px-2 py-0.5 rounded-md border border-slate-200/70 tabular-nums">
+                          {item.previewNodes ?? 0} khối · {item.previewEdges ?? 0} nối
+                        </span>
+                      </div>
+                    )}
+
+                    {item.type === "doc" && !item.coverUrl && (item.tags || []).length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {item.tags.slice(0, 3).map((tag) => (
+                          <span
+                            key={tag}
+                            className="rounded-md bg-slate-100/80 px-2 py-0.5 text-[11px] font-medium text-slate-600"
+                          >
+                            #{tag}
+                          </span>
+                        ))}
+                      </div>
                     )}
                   </div>
 
                   {/* Footer */}
-                  <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-500">
-                    <div className="flex items-center gap-1.5 min-w-0">
+                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                    <div className="flex items-center gap-2 min-w-0">
                       <UserAvatar name={item.authorName} avatarUrl={item.authorAvatar} size="xs" />
-                      <span className="truncate font-medium text-slate-700">{item.authorName}</span>
+                      <span className="truncate font-semibold text-slate-700">{item.authorName}</span>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span>{formatRelativeDate(item.updatedAt)}</span>
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <span className="tabular-nums">{formatRelativeDate(item.updatedAt)}</span>
                       <span className="inline-flex items-center gap-1 text-slate-400">
                         {item.commentsLocked ? <Lock className="h-3 w-3 text-amber-500" /> : <MessageSquare className="h-3 w-3" />}
-                        <span>{item.commentCount || 0}</span>
+                        <span className="tabular-nums">{item.commentCount || 0}</span>
                       </span>
                     </div>
                   </div>
                 </div>
-              </div>
-            )
-          })}
-        </div>
-      )}
+              )
+            })}
+          </div>
+        )}
+      </div>
     </div>
   )
 }
