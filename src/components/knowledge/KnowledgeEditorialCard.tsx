@@ -191,8 +191,7 @@ export function KnowledgeEditorialCard({
       onClick={onOpen}
       style={{ backgroundColor: `rgb(${r}, ${g}, ${b})` }}
       className={cn(
-        "group relative isolate flex w-full aspect-[4/4.3] sm:aspect-[4/4.6] min-h-[18.5rem] flex-col overflow-hidden rounded-2xl border border-black/10 p-0 shadow-sm hover:shadow-md transition-[box-shadow,background-color] duration-500 cursor-pointer",
-        item.pinned && "ring-1 ring-amber-400/50",
+        "group relative isolate flex w-full aspect-[4/4.3] sm:aspect-[4/4.6] min-h-[18.5rem] flex-col overflow-hidden rounded-2xl p-0 shadow-sm hover:shadow-md transition-[box-shadow,background-color] duration-500 cursor-pointer",
       )}
     >
       {/* Full-bleed background photo + smooth zoom on hover */}
