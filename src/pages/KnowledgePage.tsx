@@ -10,9 +10,7 @@ import {
   FileText,
   Filter,
   GitBranch,
-  LayoutGrid,
   Link2,
-  List,
   Lock,
   MessageSquare,
   Plus,
@@ -49,7 +47,7 @@ import {
   type KnowledgeItemMeta,
   type KnowledgeType,
 } from "@/types/knowledge"
-import { getKnowledgeDashboardByKey, KNOWLEDGE_DASHBOARDS } from "@/components/knowledge/dashboards/registry"
+import { getKnowledgeDashboardByKey } from "@/components/knowledge/dashboards/registry"
 import { extractTocHeadings, KnowledgeDocRenderer } from "@/components/knowledge/KnowledgeDocRenderer"
 import { KnowledgeDocEditor } from "@/components/knowledge/KnowledgeDocEditor"
 import { KnowledgeCanvasEditor } from "@/components/knowledge/KnowledgeCanvasEditor"
@@ -63,7 +61,6 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog } from "@/components/ui/dialog"
 import { toast } from "@/components/ui/toast"
-import { springs } from "@/lib/motion"
 import { cn } from "@/lib/utils"
 
 function formatRelativeDate(iso: string): string {
@@ -128,8 +125,7 @@ export default function KnowledgePage() {
   const [deleteTargetItem, setDeleteTargetItem] = useState<KnowledgeItem | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
 
-  // View & Filters
-  const [viewMode, setViewMode] = useState<"grid" | "list">("grid")
+  // Filters
   const [searchQuery, setSearchQuery] = useState("")
   const [typeFilter, setTypeFilter] = useState<"all" | KnowledgeType>("all")
   const [categoryFilter, setCategoryFilter] = useState<string>("all")
@@ -254,6 +250,7 @@ export default function KnowledgePage() {
   }, [categoryFilter, scopeFilter, searchQuery, session, tagFilter, typeFilter, visibleItems])
 
   const activeFilterCount =
+    (typeFilter !== "all" ? 1 : 0) +
     (categoryFilter !== "all" ? 1 : 0) +
     (scopeFilter !== "all" ? 1 : 0) +
     (tagFilter !== "all" ? 1 : 0)
@@ -646,14 +643,7 @@ export default function KnowledgePage() {
     )
   }
 
-  // ─── LIBRARY VIEW (UNIFIED REUI / FLUX AGENTOPS FRAME) ──────────────────────
-  const typeTabs: Array<{ id: "all" | KnowledgeType; label: string; count: number }> = [
-    { id: "all", label: "Tất cả", count: typeCounts.all },
-    { id: "doc", label: "Tài liệu", count: typeCounts.doc },
-    { id: "canvas", label: "Canvas Flow", count: typeCounts.canvas },
-    { id: "dashboard", label: "Dashboard", count: typeCounts.dashboard },
-  ]
-
+  // ─── LIBRARY VIEW (UNIFIED SEARCH + FILTER + REUI BLOG-2 CARDS) ────────────
   return (
     <div className="w-full space-y-6">
       <PageHeader
@@ -732,54 +722,13 @@ export default function KnowledgePage() {
         }
       />
 
-      {/* Unified Frame Container matching TrackRequestPage */}
+      {/* Unified Frame Container */}
       <div
         data-slot="frame"
         className="relative flex flex-col bg-white rounded-2xl border border-slate-200/90 shadow-xs"
       >
-        {/* Top Underline Tabs */}
-        <div
-          role="tablist"
-          aria-label="Phân loại nội dung Knowledge"
-          className="flex items-center gap-5 px-4 sm:px-5 border-b border-slate-200/80 bg-white rounded-t-2xl overflow-x-auto select-none"
-        >
-          {typeTabs.map((tab) => {
-            const isActive = typeFilter === tab.id
-            return (
-              <button
-                key={tab.id}
-                role="tab"
-                type="button"
-                aria-selected={isActive}
-                onClick={() => setTypeFilter(tab.id)}
-                className={cn(
-                  "relative py-3 text-[13px] flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer",
-                  isActive ? "font-semibold text-slate-900" : "font-medium text-slate-500 hover:text-slate-800",
-                )}
-              >
-                <span>{tab.label}</span>
-                <span
-                  className={cn(
-                    "inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 rounded-full text-[11px] font-medium transition-colors tabular-nums",
-                    isActive ? "bg-slate-100 text-slate-900 font-semibold" : "bg-slate-100/80 text-slate-500",
-                  )}
-                >
-                  {tab.count}
-                </span>
-                {isActive && (
-                  <motion.div
-                    layoutId="knowledge-type-tab-underline"
-                    transition={springs.indicator}
-                    className="absolute left-0 right-0 bottom-0 h-[2px] bg-slate-900 rounded-full"
-                  />
-                )}
-              </button>
-            )
-          })}
-        </div>
-
-        {/* Toolbar (Search + Filter Popover + View Switcher) */}
-        <div className="flex flex-col gap-2.5 bg-slate-50/50 px-3 sm:px-4 py-2.5 border-b border-slate-200/80 lg:flex-row lg:items-center lg:justify-between relative z-20">
+        {/* Toolbar (Search + Filter Popover only) */}
+        <div className="flex flex-col gap-2.5 bg-slate-50/50 px-3 sm:px-4 py-2.5 border-b border-slate-200/80 rounded-t-2xl sm:flex-row sm:items-center sm:justify-between relative z-20">
           <div className="relative flex items-center rounded-lg border border-transparent bg-slate-100/70 hover:bg-slate-100 focus-within:bg-white focus-within:border-slate-300 focus-within:ring-2 focus-within:ring-slate-900/5 h-8 w-full min-w-0 sm:max-w-xs focus-within:sm:max-w-sm transition-all duration-200">
             <div className="flex items-center justify-center pl-3 text-slate-400">
               <Search className="size-3.5" />
@@ -843,6 +792,35 @@ export default function KnowledgePage() {
                         Đặt lại tất cả
                       </button>
                     )}
+                  </div>
+
+                  {/* Type */}
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-semibold text-slate-500">Loại nội dung</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          { id: "all", label: "Tất cả" },
+                          { id: "doc", label: "Tài liệu" },
+                          { id: "canvas", label: "Canvas Flow" },
+                          { id: "dashboard", label: "Dashboard" },
+                        ] satisfies Array<{ id: "all" | KnowledgeType; label: string }>
+                      ).map((tp) => (
+                        <button
+                          key={tp.id}
+                          type="button"
+                          onClick={() => setTypeFilter(tp.id)}
+                          className={cn(
+                            "rounded-lg px-2.5 py-1 text-[11px] font-medium border cursor-pointer transition-colors",
+                            typeFilter === tp.id
+                              ? "border-slate-900 bg-slate-900 text-white"
+                              : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100",
+                          )}
+                        >
+                          {tp.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
                   {/* Scope */}
@@ -934,32 +912,6 @@ export default function KnowledgePage() {
                 </div>
               )}
             </div>
-
-            {/* Segmented View Mode Switcher: Lưới | Danh sách */}
-            <div className="flex items-center rounded-lg bg-slate-100/90 p-0.5 border border-slate-200/80 text-xs select-none">
-              <button
-                type="button"
-                onClick={() => setViewMode("grid")}
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition-all cursor-pointer",
-                  viewMode === "grid" ? "bg-white text-slate-900 shadow-2xs" : "text-slate-600 hover:text-slate-900",
-                )}
-              >
-                <LayoutGrid className="h-3.5 w-3.5" />
-                <span>Lưới</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("list")}
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition-all cursor-pointer",
-                  viewMode === "list" ? "bg-white text-slate-900 shadow-2xs" : "text-slate-600 hover:text-slate-900",
-                )}
-              >
-                <List className="h-3.5 w-3.5" />
-                <span>Danh sách</span>
-              </button>
-            </div>
           </div>
         </div>
 
@@ -967,6 +919,12 @@ export default function KnowledgePage() {
         {activeFilterCount > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 px-4 py-2 border-b border-slate-100 bg-slate-50/30 text-[11px]">
             <span className="text-slate-400 font-medium mr-1">Đang lọc:</span>
+            {typeFilter !== "all" && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200/80 px-2 py-0.5 font-medium text-slate-700">
+                <span>{TYPE_BADGE_META[typeFilter].label}</span>
+                <button type="button" onClick={() => setTypeFilter("all")} className="text-slate-400 hover:text-slate-800 cursor-pointer"><X className="h-3 w-3" /></button>
+              </span>
+            )}
             {scopeFilter !== "all" && (
               <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200/80 px-2 py-0.5 font-medium text-slate-700">
                 <span>
@@ -1021,56 +979,6 @@ export default function KnowledgePage() {
                   : undefined
               }
             />
-          </div>
-        ) : viewMode === "list" ? (
-          <div className="divide-y divide-slate-100">
-            {filteredItems.map((item) => {
-              const typeMeta = TYPE_BADGE_META[item.type]
-              return (
-                <div
-                  key={item.id}
-                  onClick={() => openItemById(item.id)}
-                  className="group flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 px-4 sm:px-5 py-3.5 hover:bg-slate-50/80 transition-colors cursor-pointer"
-                >
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <span className={cn("inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold shrink-0", typeMeta.badgeClass)}>
-                      <typeMeta.icon className="h-3 w-3" />
-                      <span>{typeMeta.label}</span>
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <h3 className="text-sm font-bold text-slate-900 truncate group-hover:text-[#1057FB] transition-colors">
-                          {item.title}
-                        </h3>
-                        {item.status === "draft" && <Badge variant="warning" size="xs">Nháp</Badge>}
-                        {item.aiEnabled && item.status === "published" && (
-                          <Badge variant="purple" size="xs" icon={<Bot className="h-3 w-3" />}>AI</Badge>
-                        )}
-                      </div>
-                      {item.summary && (
-                        <p className="text-xs text-slate-500 truncate mt-0.5">{item.summary}</p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3 shrink-0 text-[11px] text-slate-500">
-                    <span className="hidden md:inline-block rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-600">
-                      {item.category}
-                    </span>
-                    <KnowledgeVisibilityBadge visibility={item.visibility} allowedRoles={item.allowedRoles} compact />
-                    <div className="hidden sm:flex items-center gap-1.5">
-                      <UserAvatar name={item.authorName} avatarUrl={item.authorAvatar} size="xs" />
-                      <span className="font-medium text-slate-700 max-w-[110px] truncate">{item.authorName}</span>
-                    </div>
-                    <span className="tabular-nums">{formatRelativeDate(item.updatedAt)}</span>
-                    <span className="inline-flex items-center gap-1 text-slate-400">
-                      {item.commentsLocked ? <Lock className="h-3 w-3 text-amber-500" /> : <MessageSquare className="h-3 w-3" />}
-                      <span className="tabular-nums">{item.commentCount || 0}</span>
-                    </span>
-                  </div>
-                </div>
-              )
-            })}
           </div>
         ) : (
           <div className="p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
