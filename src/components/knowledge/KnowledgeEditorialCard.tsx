@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react"
-import { Bot, Lock, MessageSquare, Shield, Users } from "lucide-react"
+import { Bot, MessageSquare, Shield, Users } from "lucide-react"
 import { UserAvatar } from "@/components/common/UserAvatar"
 import { cn } from "@/lib/utils"
 import type { KnowledgeItemMeta, KnowledgeType } from "@/types/knowledge"
@@ -276,14 +276,12 @@ export function KnowledgeEditorialCard({
                   {item.previewNodes ?? 0} khối
                 </span>
               )}
-              <span className="inline-flex items-center gap-1">
-                {item.commentsLocked ? (
-                  <Lock className="h-3 w-3 text-amber-300" />
-                ) : (
+              {!item.commentsLocked && (
+                <span className="inline-flex items-center gap-1">
                   <MessageSquare className="h-3 w-3" />
-                )}
-                <span className="tabular-nums">{item.commentCount || 0}</span>
-              </span>
+                  <span className="tabular-nums">{item.commentCount || 0}</span>
+                </span>
+              )}
             </div>
           </div>
         </div>

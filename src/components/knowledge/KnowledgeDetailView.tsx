@@ -5,6 +5,7 @@ import {
   Bot,
   Edit3,
   Link2,
+  MessageSquare,
   Shield,
   Trash2,
   Users,
@@ -320,6 +321,16 @@ export function KnowledgeDetailView({
               allowedRoles={item.allowedRoles || []}
               onChange={onUpdateVisibility}
             />
+            <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs font-medium text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={!item.commentsLocked}
+                onChange={(e) => void onToggleCommentsLock(!e.target.checked)}
+                className="accent-slate-900 rounded"
+              />
+              <MessageSquare className="h-3.5 w-3.5 text-slate-600" />
+              <span>Cho phép bình luận</span>
+            </label>
           </div>
         )}
       </header>
@@ -381,7 +392,7 @@ export function KnowledgeDetailView({
           </div>
         </div>
 
-        {item.status === "published" && (
+        {item.status === "published" && !item.commentsLocked && (
           <KnowledgeCommentsSection
             item={item}
             session={session}

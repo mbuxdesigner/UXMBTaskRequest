@@ -16,6 +16,7 @@ import {
   Italic,
   List,
   Loader2,
+  MessageSquare,
   MessageSquareQuote,
   Save,
   Send,
@@ -58,6 +59,7 @@ export function KnowledgeDocEditor({
   const [visibility, setVisibility] = useState<KnowledgeVisibility>(initialItem.visibility)
   const [allowedRoles, setAllowedRoles] = useState<UserRole[]>(initialItem.allowedRoles || [])
   const [aiEnabled, setAiEnabled] = useState<boolean>(initialItem.aiEnabled)
+  const [commentsLocked, setCommentsLocked] = useState<boolean>(Boolean(initialItem.commentsLocked))
   const [mode, setMode] = useState<"write" | "split" | "preview">("split")
   const [saving, setSaving] = useState(false)
   const [uploadingImg, setUploadingImg] = useState(false)
@@ -133,6 +135,7 @@ export function KnowledgeDocEditor({
         status: targetStatus,
         visibility,
         allowedRoles: visibility === "custom" ? allowedRoles : undefined,
+        commentsLocked,
         aiEnabled: targetStatus === "published" ? aiEnabled : false,
       })
     } finally {
@@ -311,17 +314,29 @@ export function KnowledgeDocEditor({
         {/* Visibility + AI Chats Sync */}
         <div className="pt-2 border-t border-slate-100 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-xs font-semibold text-slate-800">Chế độ xem bài viết (Visibility)</span>
-            <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs font-medium text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={aiEnabled}
-                onChange={(e) => setAiEnabled(e.target.checked)}
-                className="accent-violet-600 rounded"
-              />
-              <Bot className="h-3.5 w-3.5 text-violet-600" />
-              <span>Cho AI Chats tham khảo khi đã xuất bản</span>
-            </label>
+            <span className="text-xs font-semibold text-slate-800">Chế độ xem & Cài đặt bài viết</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs font-medium text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={!commentsLocked}
+                  onChange={(e) => setCommentsLocked(!e.target.checked)}
+                  className="accent-slate-900 rounded"
+                />
+                <MessageSquare className="h-3.5 w-3.5 text-slate-600" />
+                <span>Cho phép bình luận</span>
+              </label>
+              <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs font-medium text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={aiEnabled}
+                  onChange={(e) => setAiEnabled(e.target.checked)}
+                  className="accent-violet-600 rounded"
+                />
+                <Bot className="h-3.5 w-3.5 text-violet-600" />
+                <span>Cho AI Chats tham khảo khi đã xuất bản</span>
+              </label>
+            </div>
           </div>
           <KnowledgeVisibilityControl
             visibility={visibility}
