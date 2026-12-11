@@ -14,7 +14,6 @@ import {
   Grid,
   Hand,
   HelpCircle,
-  Layers,
   Lock,
   Magnet,
   Maximize2,
@@ -88,6 +87,7 @@ type ToolMode =
   | "eraser"
 
 type BoardPanelTab = "frames" | "library" | "settings"
+type PortDir = "right" | "bottom" | "left" | "top"
 
 interface HistorySnapshot {
   nodes: CanvasNode[]
@@ -103,13 +103,13 @@ const TOOL_ITEMS: Array<{
 }> = [
   { id: "hand", label: "Kéo trang", shortcut: "H", icon: Hand },
   { id: "select", label: "Chọn & Di chuyển", shortcut: "V", icon: MousePointer2 },
-  { id: "frame", label: "Frame nhóm", shortcut: "F", icon: FrameIcon },
-  { id: "rect", label: "Hình chữ nhật", shortcut: "R", icon: Square },
-  { id: "diamond", label: "Hình thoi (Quyết định)", shortcut: "D", icon: Diamond },
-  { id: "ellipse", label: "Hình elip", shortcut: "O", icon: Circle },
   { id: "sticky", label: "Sticky Note", shortcut: "S", icon: StickyNote },
-  { id: "arrow", label: "Mũi tên nối", shortcut: "A", icon: ArrowRight },
-  { id: "draw", label: "Vẽ tự do", shortcut: "P", icon: Pencil },
+  { id: "rect", label: "Bước / Hình chữ nhật", shortcut: "R", icon: Square },
+  { id: "diamond", label: "Điều kiện (Hình thoi)", shortcut: "D", icon: Diamond },
+  { id: "ellipse", label: "Điểm đầu/cuối", shortcut: "O", icon: Circle },
+  { id: "arrow", label: "Nối mũi tên", shortcut: "A", icon: ArrowRight },
+  { id: "frame", label: "Frame nhóm", shortcut: "F", icon: FrameIcon },
+  { id: "draw", label: "Vẽ tay", shortcut: "P", icon: Pencil },
   { id: "text", label: "Chữ chú thích", shortcut: "T", icon: TypeIcon },
   { id: "eraser", label: "Tẩy", shortcut: "E", icon: Eraser },
 ]
@@ -156,7 +156,7 @@ export function KnowledgeCanvasEditor({
   const [pointerWorld, setPointerWorld] = useState<{ x: number; y: number } | null>(null)
   const [activeStroke, setActiveStroke] = useState<CanvasFreehandStroke | null>(null)
 
-  const [panelOpen, setPanelOpen] = useState(true)
+  const [panelOpen, setPanelOpen] = useState(!readOnly)
   const [panelTab, setPanelTab] = useState<BoardPanelTab>("frames")
   const [boardSearch, setBoardSearch] = useState("")
   const [boardMenuOpen, setBoardMenuOpen] = useState(false)
@@ -166,7 +166,7 @@ export function KnowledgeCanvasEditor({
   const [exportModalOpen, setExportModalOpen] = useState(false)
   const [exportFormat, setExportFormat] = useState<"png" | "svg">("png")
   const [exportScale, setExportScale] = useState<1 | 2>(2)
-  const [exportBg, setExportBg] = useState<"dark" | "light" | "transparent">("dark")
+  const [exportBg, setExportBg] = useState<"dark" | "light" | "transparent">("light")
   const [exporting, setExporting] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -174,6 +174,7 @@ export function KnowledgeCanvasEditor({
 
   const stageRef = useRef<HTMLDivElement>(null)
   const didAutoFitRef = useRef(false)
+  const portDragRef = useRef<{ sourceId: string; dir: PortDir; moved: boolean } | null>(null)
   const dragStateRef = useRef<
     | { mode: "pan"; startX: number; startY: number; origPanX: number; origPanY: number }
     | {
@@ -234,40 +235,37 @@ export function KnowledgeCanvasEditor({
     [nodes],
   )
 
-  const fitBoundsToViewport = useCallback(
-    (targetNodes: CanvasNode[], pad = 64) => {
-      const rect = stageRef.current?.getBoundingClientRect()
-      if (!rect || targetNodes.length === 0) {
-        setZoom(1)
-        setPan({ x: 32, y: 32 })
-        return
-      }
-      let minX = Infinity
-      let minY = Infinity
-      let maxX = -Infinity
-      let maxY = -Infinity
-      targetNodes.forEach((n) => {
-        const v = resolveNodeVisuals(n)
-        minX = Math.min(minX, n.x)
-        minY = Math.min(minY, n.y - (v.shapeKind === "frame" ? 24 : 0))
-        maxX = Math.max(maxX, n.x + v.width)
-        maxY = Math.max(maxY, n.y + v.height)
-      })
-      const contentW = Math.max(120, maxX - minX)
-      const contentH = Math.max(120, maxY - minY)
-      const availW = Math.max(240, rect.width - pad * 2)
-      const availH = Math.max(200, rect.height - pad * 2)
-      const nextZoom = Math.min(1.35, Math.max(0.35, Math.min(availW / contentW, availH / contentH)))
-      const cx = (minX + maxX) / 2
-      const cy = (minY + maxY) / 2
-      setZoom(Number(nextZoom.toFixed(2)))
-      setPan({
-        x: Math.round(rect.width / 2 - cx * nextZoom),
-        y: Math.round(rect.height / 2 - cy * nextZoom),
-      })
-    },
-    [],
-  )
+  const fitBoundsToViewport = useCallback((targetNodes: CanvasNode[], pad = 64) => {
+    const rect = stageRef.current?.getBoundingClientRect()
+    if (!rect || targetNodes.length === 0) {
+      setZoom(1)
+      setPan({ x: 32, y: 32 })
+      return
+    }
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+    targetNodes.forEach((n) => {
+      const v = resolveNodeVisuals(n)
+      minX = Math.min(minX, n.x)
+      minY = Math.min(minY, n.y - (v.shapeKind === "frame" ? 24 : 0))
+      maxX = Math.max(maxX, n.x + v.width)
+      maxY = Math.max(maxY, n.y + v.height)
+    })
+    const contentW = Math.max(120, maxX - minX)
+    const contentH = Math.max(120, maxY - minY)
+    const availW = Math.max(240, rect.width - pad * 2)
+    const availH = Math.max(200, rect.height - pad * 2)
+    const nextZoom = Math.min(1.25, Math.max(0.35, Math.min(availW / contentW, availH / contentH)))
+    const cx = (minX + maxX) / 2
+    const cy = (minY + maxY) / 2
+    setZoom(Number(nextZoom.toFixed(2)))
+    setPan({
+      x: Math.round(rect.width / 2 - cx * nextZoom),
+      y: Math.round(rect.height / 2 - cy * nextZoom),
+    })
+  }, [])
 
   const fitWholeBoard = useCallback(() => {
     fitBoundsToViewport(nodes, 64)
@@ -284,7 +282,6 @@ export function KnowledgeCanvasEditor({
     [fitBoundsToViewport, membersByFrameId],
   )
 
-  // Auto-fit once on initial mount
   useEffect(() => {
     if (didAutoFitRef.current) return
     const timer = window.setTimeout(() => {
@@ -342,9 +339,9 @@ export function KnowledgeCanvasEditor({
         frame: `Frame ${frames.length + 1}`,
         rect: "Bước mới",
         diamond: "Điều kiện?",
-        ellipse: "Điểm bắt đầu",
-        sticky: "Ghi chú mới",
-        text: "Nhãn chú thích",
+        ellipse: "Bắt đầu",
+        sticky: "Ý tưởng mới",
+        text: "Ghi chú",
       }
       const base: CanvasNode = {
         id,
@@ -368,6 +365,64 @@ export function KnowledgeCanvasEditor({
       return id
     },
     [edges, frames.length, nodes, pushHistory, snapValue, strokes],
+  )
+
+  // Quick-add connected node when clicking a + port on any node
+  const quickAddConnectedNode = useCallback(
+    (sourceNode: CanvasNode, dir: PortDir) => {
+      if (!isInteractiveEdit) return
+      const sv = resolveNodeVisuals(sourceNode)
+      const gap = 72
+      const nextType: CanvasNodeType =
+        sourceNode.type === "sticky" || sourceNode.type === "note" ? "sticky" : "rect"
+      const templateNode: CanvasNode = {
+        id: `n-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        type: nextType,
+        label: nextType === "sticky" ? "Ghi chú tiếp theo" : "Bước tiếp theo",
+        x: 0,
+        y: 0,
+        fill: nextType === "sticky" ? sourceNode.fill || "amber" : "transparent",
+        stroke: sourceNode.stroke,
+      }
+      const tv = resolveNodeVisuals(templateNode)
+
+      let nx = sourceNode.x
+      let ny = sourceNode.y
+      if (dir === "right") {
+        nx = sourceNode.x + sv.width + gap
+        ny = sourceNode.y + (sv.height - tv.height) / 2
+      } else if (dir === "left") {
+        nx = sourceNode.x - tv.width - gap
+        ny = sourceNode.y + (sv.height - tv.height) / 2
+      } else if (dir === "bottom") {
+        nx = sourceNode.x + (sv.width - tv.width) / 2
+        ny = sourceNode.y + sv.height + gap
+      } else {
+        nx = sourceNode.x + (sv.width - tv.width) / 2
+        ny = sourceNode.y - tv.height - gap
+      }
+
+      const newNode: CanvasNode = {
+        ...templateNode,
+        x: snapValue(nx),
+        y: snapValue(ny),
+        width: tv.width,
+        height: tv.height,
+      }
+      const newEdge: CanvasEdge = {
+        id: `e-${Date.now()}`,
+        source: sourceNode.id,
+        target: newNode.id,
+        style: "elbow",
+      }
+      pushHistory(nodes, edges, strokes)
+      setNodes((prev) => [...prev, newNode])
+      setEdges((prev) => [...prev, newEdge])
+      setSelectedNodeId(newNode.id)
+      setSelectedEdgeId(null)
+      setEditingNodeId(newNode.id)
+    },
+    [edges, isInteractiveEdit, nodes, pushHistory, snapValue, strokes],
   )
 
   const addLibraryBlockToCenter = useCallback(
@@ -417,7 +472,6 @@ export function KnowledgeCanvasEditor({
     setSelectedNodeId(id)
   }, [edges, isInteractiveEdit, nodes, pushHistory, selectedNodeId, strokes])
 
-  // Keyboard shortcuts (ignored inside inputs/textareas)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
@@ -527,7 +581,7 @@ export function KnowledgeCanvasEditor({
       setActiveStroke({
         id: `st-${Date.now()}`,
         points: [world],
-        stroke: "#e2e8f0",
+        stroke: "#334155",
         strokeWidth: 2.2,
       })
       return
@@ -543,12 +597,12 @@ export function KnowledgeCanvasEditor({
         tool === "text")
     ) {
       const world = toWorldCoords(e.clientX, e.clientY)
-      createNodeAt(tool, world.x, world.y)
+      const newId = createNodeAt(tool, world.x, world.y)
+      if (tool !== "frame") setEditingNodeId(newId)
       setTool("select")
       return
     }
 
-    // Pan when Hand tool, readOnly, viewOnlyLock, or dragging empty background
     dragStateRef.current = {
       mode: "pan",
       startX: e.clientX,
@@ -558,7 +612,26 @@ export function KnowledgeCanvasEditor({
     }
   }
 
+  const handleStageDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!isInteractiveEdit) return
+    const target = e.target as HTMLElement
+    const isBg = target === stageRef.current || Boolean(target.dataset.canvasBg)
+    if (!isBg) return
+    const world = toWorldCoords(e.clientX, e.clientY)
+    const id = createNodeAt("sticky", world.x, world.y, {
+      label: "",
+      fill: "amber",
+    })
+    setEditingNodeId(id)
+    setTool("select")
+  }
+
   const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (portDragRef.current) {
+      portDragRef.current.moved = true
+      setPointerWorld(toWorldCoords(e.clientX, e.clientY))
+      return
+    }
     if (connectingFromId) {
       setPointerWorld(toWorldCoords(e.clientX, e.clientY))
     }
@@ -614,7 +687,41 @@ export function KnowledgeCanvasEditor({
     }
   }
 
-  const handleStagePointerUp = () => {
+  const handleStagePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (portDragRef.current) {
+      const { sourceId, dir, moved } = portDragRef.current
+      portDragRef.current = null
+      const world = toWorldCoords(e.clientX, e.clientY)
+      const hitTarget = nonFrameItems.find((n) => {
+        if (n.id === sourceId) return false
+        const v = resolveNodeVisuals(n)
+        return (
+          world.x >= n.x &&
+          world.x <= n.x + v.width &&
+          world.y >= n.y &&
+          world.y <= n.y + v.height
+        )
+      })
+      if (hitTarget) {
+        const exists = edges.some(
+          (ed) => ed.source === sourceId && ed.target === hitTarget.id,
+        )
+        if (!exists) {
+          pushHistory(nodes, edges, strokes)
+          setEdges((prev) => [
+            ...prev,
+            { id: `e-${Date.now()}`, source: sourceId, target: hitTarget.id, style: "elbow" },
+          ])
+        }
+      } else if (!moved) {
+        const srcNode = nodes.find((n) => n.id === sourceId)
+        if (srcNode) quickAddConnectedNode(srcNode, dir)
+      }
+      setConnectingFromId(null)
+      setPointerWorld(null)
+      return
+    }
+
     if (activeStroke && activeStroke.points.length > 1) {
       pushHistory(nodes, edges, strokes)
       setStrokes((prev) => [...prev, activeStroke])
@@ -718,16 +825,6 @@ export function KnowledgeCanvasEditor({
     setDirty(true)
   }
 
-  const moveNodeLayer = (nodeId: string, direction: "front" | "back") => {
-    pushHistory(nodes, edges, strokes)
-    setNodes((prev) => {
-      const target = prev.find((n) => n.id === nodeId)
-      if (!target) return prev
-      const rest = prev.filter((n) => n.id !== nodeId)
-      return direction === "front" ? [...rest, target] : [target, ...rest]
-    })
-  }
-
   const applyTemplate = (templateId: string) => {
     const tpl = CANVAS_TEMPLATES.find((t) => t.id === templateId)
     if (!tpl) return
@@ -798,18 +895,18 @@ export function KnowledgeCanvasEditor({
   return (
     <div
       className={cn(
-        "relative flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#111214] text-slate-100 shadow-2xl select-none",
+        "relative flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-[#F8FAFC] text-slate-900 shadow-sm select-none",
         readOnly ? "h-[660px]" : "h-[calc(100vh-116px)] min-h-[640px]",
       )}
     >
-      {/* ─── TOP HEADER BAR (Mesh Studio Chrome) ─── */}
-      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#141518] px-3">
+      {/* ─── TOP HEADER BAR (Clean Light Mode) ─── */}
+      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-white px-3">
         <div className="flex min-w-0 items-center gap-2.5">
           {!readOnly && onCancel && (
             <button
               type="button"
               onClick={onCancel}
-              className="inline-flex h-7 items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 text-xs font-medium text-slate-200 hover:bg-white/10 cursor-pointer shrink-0"
+              className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Quay lại</span>
@@ -817,7 +914,7 @@ export function KnowledgeCanvasEditor({
           )}
           <div className="flex items-center gap-2 min-w-0">
             {readOnly ? (
-              <span className="truncate text-xs sm:text-sm font-semibold text-white">
+              <span className="truncate text-xs sm:text-sm font-semibold text-slate-900">
                 {title || "Canvas Flow"}
               </span>
             ) : (
@@ -828,8 +925,8 @@ export function KnowledgeCanvasEditor({
                   setTitle(e.target.value)
                   setDirty(true)
                 }}
-                placeholder="Tên Canvas Flow..."
-                className="h-7 w-44 sm:w-64 rounded-md border border-transparent bg-transparent px-1.5 text-xs sm:text-sm font-semibold text-white placeholder:text-slate-500 hover:border-white/10 focus:border-white/20 focus:bg-white/5 focus:outline-none"
+                placeholder="Nhập tên Canvas Flow..."
+                className="h-7 w-44 sm:w-64 rounded-md border border-transparent bg-transparent px-1.5 text-xs sm:text-sm font-semibold text-slate-900 placeholder:text-slate-400 hover:border-slate-200 focus:border-slate-400 focus:bg-slate-50 focus:outline-none"
               />
             )}
             <span className="hidden md:inline text-xs text-slate-400 shrink-0">
@@ -842,7 +939,7 @@ export function KnowledgeCanvasEditor({
           <button
             type="button"
             onClick={() => setExportModalOpen(true)}
-            className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-white px-2.5 text-xs font-semibold text-slate-950 hover:bg-slate-200 transition-colors cursor-pointer"
+            className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
           >
             <Download className="h-3.5 w-3.5" />
             <span>Export</span>
@@ -854,7 +951,7 @@ export function KnowledgeCanvasEditor({
                 type="button"
                 disabled={saving}
                 onClick={() => handleSave("draft")}
-                className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 text-xs font-medium text-slate-200 hover:bg-white/10 disabled:opacity-50 cursor-pointer"
+                className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
               >
                 <Save className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Lưu nháp</span>
@@ -863,7 +960,7 @@ export function KnowledgeCanvasEditor({
                 type="button"
                 disabled={saving}
                 onClick={() => handleSave("published")}
-                className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-blue-600 px-2.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50 cursor-pointer"
+                className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-slate-900 px-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
               >
                 <Send className="h-3.5 w-3.5" />
                 <span>{saving ? "Đang lưu..." : "Xuất bản"}</span>
@@ -875,12 +972,12 @@ export function KnowledgeCanvasEditor({
             type="button"
             onClick={() => setPanelOpen((v) => !v)}
             aria-pressed={panelOpen}
-            title="Đóng/Mở Board Panel"
+            title="Đóng/Mở bảng bên phải"
             className={cn(
               "inline-flex h-7 w-7 items-center justify-center rounded-lg border transition-colors cursor-pointer",
               panelOpen
-                ? "border-white/25 bg-white/15 text-white"
-                : "border-white/10 bg-white/5 text-slate-400 hover:text-white",
+                ? "border-slate-900 bg-slate-900 text-white"
+                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50",
             )}
           >
             <PanelRight className="h-3.5 w-3.5" />
@@ -888,7 +985,7 @@ export function KnowledgeCanvasEditor({
         </div>
       </header>
 
-      {/* ─── WORKSPACE BODY: CENTER CANVAS + RIGHT BOARD PANEL ─── */}
+      {/* ─── WORKSPACE BODY ─── */}
       <div className="relative flex flex-1 min-h-0 overflow-hidden">
         {/* CENTER INTERACTIVE STAGE */}
         <section
@@ -897,15 +994,21 @@ export function KnowledgeCanvasEditor({
           onPointerDown={handleStagePointerDown}
           onPointerMove={handleStagePointerMove}
           onPointerUp={handleStagePointerUp}
+          onDoubleClick={handleStageDoubleClick}
           onWheel={(e) => {
             if (e.ctrlKey || e.metaKey) {
               e.preventDefault()
               zoomAtCenter(e.deltaY < 0 ? 0.08 : -0.08)
+            } else {
+              setPan((prev) => ({
+                x: prev.x - e.deltaX,
+                y: prev.y - e.deltaY,
+              }))
             }
           }}
           data-canvas-bg="true"
           className={cn(
-            "relative flex-1 min-w-0 overflow-hidden bg-[#111214]",
+            "relative flex-1 min-w-0 overflow-hidden bg-[#F8FAFC]",
             tool === "hand" || !isInteractiveEdit
               ? "cursor-grab active:cursor-grabbing"
               : tool === "draw" || tool === "arrow"
@@ -915,9 +1018,8 @@ export function KnowledgeCanvasEditor({
           style={
             showGrid
               ? {
-                  backgroundImage:
-                    "linear-gradient(to right, rgba(255,255,255,0.045) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.045) 1px, transparent 1px)",
-                  backgroundSize: `${24 * zoom}px ${24 * zoom}px`,
+                  backgroundImage: "radial-gradient(#cbd5e1 1px, transparent 1px)",
+                  backgroundSize: `${20 * zoom}px ${20 * zoom}px`,
                   backgroundPosition: `${pan.x}px ${pan.y}px`,
                 }
               : undefined
@@ -946,7 +1048,7 @@ export function KnowledgeCanvasEditor({
                   <path
                     d="M1,1 L9,5 L1,9"
                     fill="none"
-                    stroke="#cbd5e1"
+                    stroke="#475569"
                     strokeWidth="1.6"
                     strokeLinecap="round"
                     strokeLinejoin="round"
@@ -963,7 +1065,7 @@ export function KnowledgeCanvasEditor({
                   <path
                     d="M1,1 L9,5 L1,9"
                     fill="none"
-                    stroke="#60a5fa"
+                    stroke="#2563eb"
                     strokeWidth="1.8"
                     strokeLinecap="round"
                     strokeLinejoin="round"
@@ -977,7 +1079,7 @@ export function KnowledgeCanvasEditor({
                 if (!src || !tgt) return null
                 const geom = computeEdgeGeometry(src, tgt, edge.style || "elbow")
                 const isSelected = selectedEdgeId === edge.id
-                const strokeColor = isSelected ? "#60a5fa" : edge.stroke || "#cbd5e1"
+                const strokeColor = isSelected ? "#2563eb" : edge.stroke || "#475569"
                 const dashArray =
                   edge.strokeStyle === "dashed"
                     ? "6 4"
@@ -1026,14 +1128,14 @@ export function KnowledgeCanvasEditor({
                           width={Math.max(36, edge.label.length * 8.4 + 16)}
                           height={22}
                           rx={6}
-                          fill="#181a1f"
-                          stroke={isSelected ? "#60a5fa" : "#334155"}
+                          fill="#ffffff"
+                          stroke={isSelected ? "#2563eb" : "#cbd5e1"}
                           strokeWidth={1}
                         />
                         <text
                           textAnchor="middle"
                           y={4}
-                          fill="#e2e8f0"
+                          fill="#0f172a"
                           fontSize={11.5}
                           fontWeight={500}
                         >
@@ -1083,7 +1185,7 @@ export function KnowledgeCanvasEditor({
                     y1={src.y + sv.height / 2}
                     x2={pointerWorld.x}
                     y2={pointerWorld.y}
-                    stroke="#60a5fa"
+                    stroke="#2563eb"
                     strokeWidth={2}
                     strokeDasharray="5 4"
                   />
@@ -1111,7 +1213,7 @@ export function KnowledgeCanvasEditor({
                     }}
                     placeholder="Nhãn..."
                     style={{ left: geom.midX - 44, top: geom.midY - 14 }}
-                    className="pointer-events-auto absolute z-40 h-7 w-24 rounded-md border border-blue-400 bg-[#181a1f] px-2 text-center text-xs text-white focus:outline-none"
+                    className="pointer-events-auto absolute z-40 h-7 w-24 rounded-md border border-blue-500 bg-white px-2 text-center text-xs text-slate-900 shadow-sm focus:outline-none"
                   />
                 )
               })()}
@@ -1135,31 +1237,33 @@ export function KnowledgeCanvasEditor({
                     ? "text-sm sm:text-base"
                     : "text-[12.5px]"
 
-              // FRAME NODE
+              // FRAME NODE (Non-intrusive: interior passes clicks through so double-click/pan always works!)
               if (v.shapeKind === "frame") {
                 return (
                   <div
                     key={node.id}
-                    onPointerDown={(e) => handleNodePointerDown(e, node)}
-                    onDoubleClick={(e) => {
-                      e.stopPropagation()
-                      if (isInteractiveEdit) setEditingNodeId(node.id)
-                    }}
                     style={{
                       left: node.x,
                       top: node.y,
                       width: v.width,
                       height: v.height,
-                      borderColor: isSelected ? "#818cf8" : v.stroke || "#4b5563",
+                      borderColor: isSelected ? "#3b82f6" : v.stroke || "#cbd5e1",
                       borderStyle: borderStyleCss,
                       opacity: v.opacity / 100,
                     }}
                     className={cn(
-                      "pointer-events-auto absolute rounded-xl border bg-white/[0.015] transition-colors",
-                      isSelected && "ring-2 ring-indigo-400/50",
+                      "pointer-events-none absolute rounded-2xl border bg-white/50 transition-colors",
+                      isSelected && "ring-2 ring-blue-500/30",
                     )}
                   >
-                    <div className="absolute -top-6 left-0.5 flex items-center gap-1.5">
+                    <div
+                      onPointerDown={(e) => handleNodePointerDown(e, node)}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation()
+                        if (isInteractiveEdit) setEditingNodeId(node.id)
+                      }}
+                      className="pointer-events-auto absolute -top-7 left-0 flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-0.5 shadow-2xs cursor-grab active:cursor-grabbing"
+                    >
                       {editingNodeId === node.id ? (
                         <input
                           autoFocus
@@ -1170,10 +1274,10 @@ export function KnowledgeCanvasEditor({
                           onKeyDown={(e) => {
                             if (e.key === "Enter" || e.key === "Escape") setEditingNodeId(null)
                           }}
-                          className="h-5 w-44 rounded bg-[#1d2028] px-1.5 text-xs font-medium text-white outline-none ring-1 ring-indigo-400"
+                          className="h-5 w-40 rounded bg-slate-50 px-1 text-xs font-semibold text-slate-800 outline-none ring-1 ring-blue-500"
                         />
                       ) : (
-                        <span className="text-xs font-medium text-slate-400">
+                        <span className="text-xs font-semibold text-slate-600">
                           {node.label}
                         </span>
                       )}
@@ -1182,7 +1286,7 @@ export function KnowledgeCanvasEditor({
                     {isSelected && isInteractiveEdit && (
                       <div
                         onPointerDown={(e) => handleResizePointerDown(e, node)}
-                        className="absolute -right-1.5 -bottom-1.5 h-3 w-3 cursor-nwse-resize rounded-xs border border-indigo-400 bg-[#111214]"
+                        className="pointer-events-auto absolute -right-1.5 -bottom-1.5 h-3.5 w-3.5 cursor-nwse-resize rounded-sm border-2 border-blue-500 bg-white shadow-xs"
                       />
                     )}
                   </div>
@@ -1208,7 +1312,7 @@ export function KnowledgeCanvasEditor({
                     }}
                     className={cn(
                       "pointer-events-auto absolute flex items-center px-1.5 py-1 rounded-md",
-                      isSelected && "ring-1 ring-indigo-400 bg-white/[0.03]",
+                      isSelected && "ring-1 ring-blue-500 bg-blue-50/40",
                     )}
                   >
                     {editingNodeId === node.id ? (
@@ -1221,18 +1325,49 @@ export function KnowledgeCanvasEditor({
                         onKeyDown={(e) => {
                           if (e.key === "Enter" || e.key === "Escape") setEditingNodeId(null)
                         }}
-                        className="w-full bg-transparent text-xs text-slate-200 outline-none"
+                        className="w-full bg-transparent text-xs text-slate-800 outline-none"
                       />
                     ) : (
-                      <span className={cn("text-slate-300 font-normal leading-snug", fontSizeClass)}>
-                        {node.label}
+                      <span className={cn("text-slate-600 font-medium leading-snug", fontSizeClass)}>
+                        {node.label || "Nhãn chú thích"}
                       </span>
                     )}
                   </div>
                 )
               }
 
-              // DIAMOND NODE (SVG Polygon backdrop + text)
+              // 4-direction quick-add / drag-connect ports for non-frame nodes
+              const renderPorts = () => {
+                if (!isInteractiveEdit || (tool !== "select" && !isSelected)) return null
+                const portDefs: Array<{ dir: PortDir; posClass: string; title: string }> = [
+                  { dir: "right", posClass: "-right-2.5 top-1/2 -translate-y-1/2", title: "Thêm hoặc kéo nối sang phải" },
+                  { dir: "bottom", posClass: "left-1/2 -bottom-2.5 -translate-x-1/2", title: "Thêm hoặc kéo nối xuống dưới" },
+                  { dir: "left", posClass: "-left-2.5 top-1/2 -translate-y-1/2", title: "Thêm hoặc kéo nối sang trái" },
+                  { dir: "top", posClass: "left-1/2 -top-2.5 -translate-x-1/2", title: "Thêm hoặc kéo nối lên trên" },
+                ]
+                return portDefs.map((p) => (
+                  <button
+                    key={p.dir}
+                    type="button"
+                    title={p.title}
+                    onPointerDown={(e) => {
+                      e.stopPropagation()
+                      portDragRef.current = { sourceId: node.id, dir: p.dir, moved: false }
+                      setConnectingFromId(node.id)
+                      setPointerWorld(toWorldCoords(e.clientX, e.clientY))
+                    }}
+                    className={cn(
+                      "absolute z-20 flex h-4 w-4 items-center justify-center rounded-full border border-blue-500 bg-white text-blue-600 shadow-xs transition-all hover:scale-110 hover:bg-blue-500 hover:text-white cursor-crosshair",
+                      p.posClass,
+                      isSelected ? "opacity-100" : "opacity-0 group-hover:opacity-100",
+                    )}
+                  >
+                    <Plus className="h-2.5 w-2.5" />
+                  </button>
+                ))
+              }
+
+              // DIAMOND NODE
               if (v.shapeKind === "diamond") {
                 return (
                   <div
@@ -1251,15 +1386,15 @@ export function KnowledgeCanvasEditor({
                     }}
                     className={cn(
                       "pointer-events-auto group absolute flex items-center justify-center",
-                      isSelected && "ring-1 ring-indigo-400/70 rounded-lg",
-                      isConnectSource && "ring-2 ring-blue-400 rounded-lg",
+                      isSelected && "ring-2 ring-blue-500/40 rounded-lg",
+                      isConnectSource && "ring-2 ring-blue-500 rounded-lg",
                     )}
                   >
                     <svg className="absolute inset-0 size-full overflow-visible pointer-events-none">
                       <polygon
                         points={`${v.width / 2},2 ${v.width - 2},${v.height / 2} ${v.width / 2},${v.height - 2} 2,${v.height / 2}`}
-                        fill={preset.bg === "transparent" ? "#14161b" : preset.bg}
-                        stroke={isSelected ? "#818cf8" : v.stroke === "transparent" ? "#cbd5e1" : v.stroke}
+                        fill={preset.bg}
+                        stroke={isSelected ? "#2563eb" : v.stroke === "transparent" ? preset.border : v.stroke}
                         strokeWidth={1.75}
                         strokeDasharray={
                           v.strokeStyle === "dashed"
@@ -1281,7 +1416,7 @@ export function KnowledgeCanvasEditor({
                           onKeyDown={(e) => {
                             if (e.key === "Enter" || e.key === "Escape") setEditingNodeId(null)
                           }}
-                          className="w-24 bg-transparent text-center text-xs font-medium text-white outline-none"
+                          className="w-24 bg-transparent text-center text-xs font-medium text-slate-900 outline-none"
                         />
                       ) : (
                         <span
@@ -1292,10 +1427,11 @@ export function KnowledgeCanvasEditor({
                         </span>
                       )}
                     </div>
+                    {renderPorts()}
                     {isSelected && isInteractiveEdit && (
                       <div
                         onPointerDown={(e) => handleResizePointerDown(e, node)}
-                        className="absolute -right-1.5 -bottom-1.5 h-3 w-3 cursor-nwse-resize rounded-xs border border-indigo-400 bg-[#111214]"
+                        className="absolute -right-1.5 -bottom-1.5 h-3.5 w-3.5 cursor-nwse-resize rounded-sm border-2 border-blue-500 bg-white shadow-xs"
                       />
                     )}
                   </div>
@@ -1305,15 +1441,9 @@ export function KnowledgeCanvasEditor({
               // RECT, ELLIPSE, STICKY CARD
               const isEllipse = v.shapeKind === "ellipse"
               const isSticky = v.shapeKind === "sticky"
-              const resolvedBg =
-                preset.bg === "transparent"
-                  ? isSticky
-                    ? "#3b2f0b"
-                    : "rgba(20, 22, 27, 0.72)"
-                  : preset.bg
               const resolvedBorder =
                 isSelected
-                  ? "#818cf8"
+                  ? "#2563eb"
                   : v.stroke === "transparent"
                     ? preset.border
                     : v.stroke
@@ -1331,16 +1461,20 @@ export function KnowledgeCanvasEditor({
                     top: node.y,
                     width: v.width,
                     height: v.height,
-                    backgroundColor: resolvedBg,
+                    backgroundColor: preset.bg,
                     borderColor: resolvedBorder,
                     borderStyle: borderStyleCss,
                     opacity: v.opacity / 100,
                   }}
                   className={cn(
                     "pointer-events-auto group absolute flex flex-col items-center justify-center px-3 py-2 text-center border-[1.5px] transition-shadow",
-                    isEllipse ? "rounded-full" : isSticky ? "rounded-xl shadow-md" : "rounded-xl",
-                    isSelected && "ring-2 ring-indigo-400/60",
-                    isConnectSource && "ring-2 ring-blue-400",
+                    isEllipse
+                      ? "rounded-full shadow-xs"
+                      : isSticky
+                        ? "rounded-xl shadow-sm"
+                        : "rounded-xl shadow-xs",
+                    isSelected && "ring-2 ring-blue-500/35",
+                    isConnectSource && "ring-2 ring-blue-500",
                   )}
                 >
                   {editingNodeId === node.id ? (
@@ -1353,7 +1487,8 @@ export function KnowledgeCanvasEditor({
                       onKeyDown={(e) => {
                         if (e.key === "Escape") setEditingNodeId(null)
                       }}
-                      className="w-full resize-none bg-transparent text-center text-xs font-medium text-white outline-none"
+                      placeholder="Nhập nội dung..."
+                      className="w-full resize-none bg-transparent text-center text-xs font-medium text-slate-900 placeholder:text-slate-400 outline-none"
                     />
                   ) : (
                     <>
@@ -1361,36 +1496,22 @@ export function KnowledgeCanvasEditor({
                         style={{ color: preset.text }}
                         className={cn("font-medium leading-snug whitespace-pre-line", fontSizeClass)}
                       >
-                        {node.label}
+                        {node.label || (isSticky ? "Nhấp đúp để viết..." : "Bước mới")}
                       </span>
                       {node.description && (
-                        <span className="mt-0.5 text-[10.5px] text-white/60 line-clamp-1">
+                        <span className="mt-0.5 text-[10.5px] text-slate-500 line-clamp-1">
                           {node.description}
                         </span>
                       )}
                     </>
                   )}
 
-                  {/* Quick arrow handle on hover */}
-                  {isInteractiveEdit && tool === "select" && (
-                    <button
-                      type="button"
-                      title="Kéo/nhấn để nối mũi tên"
-                      onPointerDown={(e) => {
-                        e.stopPropagation()
-                        setTool("arrow")
-                        setConnectingFromId(node.id)
-                      }}
-                      className="opacity-0 group-hover:opacity-100 absolute -right-2 top-1/2 -translate-y-1/2 h-4 w-4 rounded-full bg-blue-500 text-white border-2 border-[#111214] flex items-center justify-center shadow cursor-crosshair transition-opacity"
-                    >
-                      <Plus className="h-2.5 w-2.5" />
-                    </button>
-                  )}
+                  {renderPorts()}
 
                   {isSelected && isInteractiveEdit && (
                     <div
                       onPointerDown={(e) => handleResizePointerDown(e, node)}
-                      className="absolute -right-1.5 -bottom-1.5 h-3 w-3 cursor-nwse-resize rounded-xs border border-indigo-400 bg-[#111214]"
+                      className="absolute -right-1.5 -bottom-1.5 h-3.5 w-3.5 cursor-nwse-resize rounded-sm border-2 border-blue-500 bg-white shadow-xs"
                     />
                   )}
                 </div>
@@ -1399,25 +1520,25 @@ export function KnowledgeCanvasEditor({
           </div>
 
           {/* ─── FLOATING TOP-LEFT: BOARD MENU (≡) ─── */}
-          <div className="absolute top-4 left-4 z-30">
+          <div className="absolute top-3.5 left-3.5 z-30">
             <button
               type="button"
               onClick={() => setBoardMenuOpen((v) => !v)}
               aria-label="Board menu"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-[#181a1f]/95 text-slate-200 shadow-lg backdrop-blur-md hover:bg-white/10 cursor-pointer"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200/90 bg-white/95 text-slate-700 shadow-sm backdrop-blur-md hover:bg-slate-50 cursor-pointer"
             >
               <Menu className="h-4 w-4" />
             </button>
 
             {boardMenuOpen && (
-              <div className="mt-2 w-52 rounded-xl border border-white/15 bg-[#181a1f] p-1.5 shadow-2xl text-xs">
+              <div className="mt-2 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl text-xs">
                 <button
                   type="button"
                   onClick={() => {
                     fitWholeBoard()
                     setBoardMenuOpen(false)
                   }}
-                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-200 hover:bg-white/10 cursor-pointer"
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 cursor-pointer"
                 >
                   <span>Vừa màn hình</span>
                   <kbd className="text-[10px] text-slate-400">Shift+1</kbd>
@@ -1429,7 +1550,7 @@ export function KnowledgeCanvasEditor({
                     setPan({ x: 32, y: 32 })
                     setBoardMenuOpen(false)
                   }}
-                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-200 hover:bg-white/10 cursor-pointer"
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 cursor-pointer"
                 >
                   <span>Reset góc nhìn 100%</span>
                 </button>
@@ -1439,7 +1560,7 @@ export function KnowledgeCanvasEditor({
                     setExportModalOpen(true)
                     setBoardMenuOpen(false)
                   }}
-                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-200 hover:bg-white/10 cursor-pointer"
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 cursor-pointer"
                 >
                   <span>Xuất ảnh PNG / SVG</span>
                 </button>
@@ -1449,14 +1570,14 @@ export function KnowledgeCanvasEditor({
                     setShortcutsOpen(true)
                     setBoardMenuOpen(false)
                   }}
-                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-200 hover:bg-white/10 cursor-pointer"
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 cursor-pointer"
                 >
                   <span>Phím tắt</span>
                   <kbd className="text-[10px] text-slate-400">?</kbd>
                 </button>
                 {isInteractiveEdit && (
                   <>
-                    <div className="my-1 border-t border-white/10" />
+                    <div className="my-1 border-t border-slate-100" />
                     <button
                       type="button"
                       onClick={() => {
@@ -1468,7 +1589,7 @@ export function KnowledgeCanvasEditor({
                         setSelectedEdgeId(null)
                         setBoardMenuOpen(false)
                       }}
-                      className="flex w-full items-center rounded-lg px-2.5 py-1.5 text-rose-400 hover:bg-rose-500/15 cursor-pointer"
+                      className="flex w-full items-center rounded-lg px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer"
                     >
                       Xóa sạch bảng vẽ
                     </button>
@@ -1480,7 +1601,7 @@ export function KnowledgeCanvasEditor({
 
           {/* ─── FLOATING TOP-CENTER: TOOL DOCK ─── */}
           {isInteractiveEdit && (
-            <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-0.5 rounded-xl border border-white/15 bg-[#181a1f]/95 p-1 shadow-xl backdrop-blur-md">
+            <div className="absolute top-3.5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-0.5 rounded-xl border border-slate-200/90 bg-white/95 p-1 shadow-md backdrop-blur-md">
               {TOOL_ITEMS.map((t) => {
                 const Icon = t.icon
                 const active = tool === t.id
@@ -1496,8 +1617,8 @@ export function KnowledgeCanvasEditor({
                     className={cn(
                       "flex h-7 w-7 items-center justify-center rounded-lg transition-colors cursor-pointer",
                       active
-                        ? "bg-indigo-500 text-white shadow-xs"
-                        : "text-slate-300 hover:bg-white/10 hover:text-white",
+                        ? "bg-slate-900 text-white shadow-2xs"
+                        : "text-slate-600 hover:bg-slate-100 hover:text-slate-950",
                     )}
                   >
                     <Icon className="h-3.5 w-3.5" />
@@ -1507,10 +1628,188 @@ export function KnowledgeCanvasEditor({
             </div>
           )}
 
+          {/* ─── FLOATING CONTEXTUAL FORMAT BAR (Compact Horizontal Pill, No Cramped Sidebar!) ─── */}
+          {isInteractiveEdit && (selectedNode || selectedEdge) && (
+            <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200/90 bg-white/95 px-2.5 py-1.5 shadow-lg backdrop-blur-md text-xs max-w-[calc(100%-2rem)]">
+              {selectedNode && (() => {
+                const v = resolveNodeVisuals(selectedNode)
+                return (
+                  <>
+                    {selectedNode.type !== "frame" && selectedNode.type !== "text" && (
+                      <div className="flex items-center gap-1 pr-2 border-r border-slate-200">
+                        {(Object.keys(FILL_PRESETS) as CanvasFillPreset[]).map((key) => {
+                          const preset = FILL_PRESETS[key]
+                          return (
+                            <button
+                              key={key}
+                              type="button"
+                              title={`Nền: ${preset.label}`}
+                              onClick={() => updateNode(selectedNode.id, { fill: key })}
+                              style={{ backgroundColor: preset.swatch }}
+                              className={cn(
+                                "h-4 w-4 rounded-full border cursor-pointer transition-transform hover:scale-110",
+                                v.fill === key
+                                  ? "border-slate-900 ring-2 ring-blue-500/40"
+                                  : "border-slate-300",
+                              )}
+                            />
+                          )
+                        })}
+                      </div>
+                    )}
+
+                    {selectedNode.type !== "text" && (
+                      <div className="flex items-center gap-1 pr-2 border-r border-slate-200">
+                        {STROKE_SWATCHES.map((hex) => (
+                          <button
+                            key={hex}
+                            type="button"
+                            title={hex === "transparent" ? "Không viền" : "Màu viền"}
+                            onClick={() => updateNode(selectedNode.id, { stroke: hex })}
+                            style={{
+                              backgroundColor: hex === "transparent" ? "#ffffff" : hex,
+                            }}
+                            className={cn(
+                              "h-4 w-4 rounded-sm border cursor-pointer transition-transform hover:scale-110",
+                              v.stroke === hex
+                                ? "border-slate-900 ring-2 ring-blue-500/40"
+                                : "border-slate-300",
+                            )}
+                          />
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-0.5 pr-2 border-r border-slate-200">
+                      {(["solid", "dashed"] as const).map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => updateNode(selectedNode.id, { strokeStyle: st })}
+                          className={cn(
+                            "rounded-md px-2 py-0.5 text-[11px] font-medium cursor-pointer",
+                            v.strokeStyle === st
+                              ? "bg-slate-900 text-white"
+                              : "text-slate-600 hover:bg-slate-100",
+                          )}
+                        >
+                          {st === "solid" ? "Liền" : "Đứt"}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center gap-0.5 pr-2 border-r border-slate-200">
+                      {(["sm", "md", "lg"] as const).map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          onClick={() => updateNode(selectedNode.id, { fontSize: sz })}
+                          className={cn(
+                            "rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase cursor-pointer",
+                            v.fontSize === sz
+                              ? "bg-slate-900 text-white"
+                              : "text-slate-600 hover:bg-slate-100",
+                          )}
+                        >
+                          {sz}
+                        </button>
+                      ))}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setEditingNodeId(selectedNode.id)}
+                      className="rounded-md px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+                    >
+                      Sửa chữ
+                    </button>
+                    <button
+                      type="button"
+                      title="Nhân bản (Ctrl+D)"
+                      onClick={duplicateSelectedNode}
+                      className="rounded-md p-1 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Xóa (Delete)"
+                      onClick={deleteSelected}
+                      className="rounded-md p-1 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </>
+                )
+              })()}
+
+              {selectedEdge && (
+                <>
+                  <input
+                    type="text"
+                    value={selectedEdge.label || ""}
+                    onChange={(e) => updateEdge(selectedEdge.id, { label: e.target.value })}
+                    placeholder="Nhãn đường nối..."
+                    className="h-6 w-28 rounded-md border border-slate-200 bg-slate-50 px-2 text-xs text-slate-800 focus:bg-white focus:border-slate-400 focus:outline-none"
+                  />
+                  <div className="flex items-center gap-0.5 border-l border-slate-200 pl-2">
+                    {(["elbow", "curved", "straight"] as const).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => updateEdge(selectedEdge.id, { style: st })}
+                        className={cn(
+                          "rounded-md px-2 py-0.5 text-[11px] font-medium cursor-pointer",
+                          (selectedEdge.style || "elbow") === st
+                            ? "bg-slate-900 text-white"
+                            : "text-slate-600 hover:bg-slate-100",
+                        )}
+                      >
+                        {st === "elbow" ? "Gấp khúc" : st === "curved" ? "Cong" : "Thẳng"}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-0.5 border-l border-slate-200 pl-2">
+                    {(["solid", "dashed"] as const).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => updateEdge(selectedEdge.id, { strokeStyle: st })}
+                        className={cn(
+                          "rounded-md px-2 py-0.5 text-[11px] font-medium cursor-pointer",
+                          (selectedEdge.strokeStyle || "solid") === st
+                            ? "bg-slate-900 text-white"
+                            : "text-slate-600 hover:bg-slate-100",
+                        )}
+                      >
+                        {st === "solid" ? "Liền" : "Đứt"}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    title="Xóa mũi tên"
+                    onClick={deleteSelected}
+                    className="rounded-md p-1 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* Gentle 1-line helper hint when idle */}
+          {isInteractiveEdit && !selectedNode && !selectedEdge && (
+            <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-20 hidden md:flex items-center rounded-full border border-slate-200/80 bg-white/85 px-3 py-1 text-[11px] text-slate-500 shadow-2xs backdrop-blur-xs whitespace-nowrap">
+              Nhấp đúp nền trống để thêm ghi chú · Bấm dấu + quanh khối để nối bước tiếp theo · Nhấp đúp khối để sửa chữ
+            </div>
+          )}
+
           {/* ─── FLOATING TOP-RIGHT: SHORTCUTS BUTTON ─── */}
-          <div className="absolute top-4 right-4 z-30 flex items-center gap-2">
+          <div className="absolute top-3.5 right-3.5 z-30 flex items-center gap-2">
             {connectingFromId && (
-              <span className="rounded-lg border border-blue-400/40 bg-blue-500/20 px-2.5 py-1 text-[11px] font-medium text-blue-200 backdrop-blur-md">
+              <span className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700 shadow-xs">
                 Chọn khối đích để nối (Esc để hủy)
               </span>
             )}
@@ -1518,318 +1817,20 @@ export function KnowledgeCanvasEditor({
               type="button"
               onClick={() => setShortcutsOpen(true)}
               title="Phím tắt (?)"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-[#181a1f]/95 text-slate-300 shadow-lg backdrop-blur-md hover:bg-white/10 hover:text-white cursor-pointer"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200/90 bg-white/95 text-slate-600 shadow-sm backdrop-blur-md hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
             >
               <HelpCircle className="h-4 w-4" />
             </button>
           </div>
 
-          {/* ─── FLOATING LEFT PROPERTIES / INSPECTOR PANEL ─── */}
-          {isInteractiveEdit && (selectedNode || selectedEdge) && (
-            <div className="absolute top-16 left-4 z-30 w-52 max-h-[calc(100%-132px)] overflow-y-auto rounded-xl border border-white/15 bg-[#181a1f]/95 p-3 shadow-2xl backdrop-blur-md space-y-3 text-xs">
-              {selectedNode && (() => {
-                const v = resolveNodeVisuals(selectedNode)
-                return (
-                  <>
-                    <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                      <span className="font-semibold text-white">Thuộc tính khối</span>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedNodeId(null)}
-                        className="text-slate-400 hover:text-white cursor-pointer"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                        Nội dung
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={selectedNode.label}
-                        onChange={(e) => updateNode(selectedNode.id, { label: e.target.value })}
-                        className="w-full rounded-lg border border-white/10 bg-black/30 px-2 py-1.5 text-xs text-white focus:border-indigo-400 focus:outline-none resize-none"
-                      />
-                    </div>
-
-                    {selectedNode.type !== "frame" && selectedNode.type !== "text" && (
-                      <div className="space-y-1.5">
-                        <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                          Ghi chú phụ
-                        </label>
-                        <input
-                          type="text"
-                          value={selectedNode.description || ""}
-                          onChange={(e) =>
-                            updateNode(selectedNode.id, { description: e.target.value })
-                          }
-                          placeholder="Mô tả ngắn..."
-                          className="w-full rounded-lg border border-white/10 bg-black/30 px-2 py-1 text-xs text-white placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
-                        />
-                      </div>
-                    )}
-
-                    {/* Fill Swatches */}
-                    {selectedNode.type !== "frame" && selectedNode.type !== "text" && (
-                      <div className="space-y-1.5">
-                        <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                          Màu nền
-                        </span>
-                        <div className="flex flex-wrap gap-1.5">
-                          {(Object.keys(FILL_PRESETS) as CanvasFillPreset[]).map((key) => {
-                            const preset = FILL_PRESETS[key]
-                            const active = v.fill === key
-                            return (
-                              <button
-                                key={key}
-                                type="button"
-                                title={preset.label}
-                                onClick={() => updateNode(selectedNode.id, { fill: key })}
-                                style={{
-                                  backgroundColor:
-                                    key === "transparent" ? "#111214" : preset.swatch,
-                                }}
-                                className={cn(
-                                  "h-5 w-5 rounded-md border cursor-pointer transition-transform hover:scale-110",
-                                  active ? "border-white ring-2 ring-indigo-400" : "border-white/20",
-                                )}
-                              />
-                            )
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Stroke Swatches */}
-                    {selectedNode.type !== "text" && (
-                      <div className="space-y-1.5">
-                        <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                          Màu viền
-                        </span>
-                        <div className="flex flex-wrap gap-1.5">
-                          {STROKE_SWATCHES.map((hex) => {
-                            const active = v.stroke === hex
-                            return (
-                              <button
-                                key={hex}
-                                type="button"
-                                onClick={() => updateNode(selectedNode.id, { stroke: hex })}
-                                style={{
-                                  backgroundColor: hex === "transparent" ? "#111214" : hex,
-                                }}
-                                className={cn(
-                                  "h-5 w-5 rounded-md border cursor-pointer transition-transform hover:scale-110",
-                                  active ? "border-white ring-2 ring-indigo-400" : "border-white/20",
-                                )}
-                              />
-                            )
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Stroke Style & Font Size */}
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="space-y-1">
-                        <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                          Nét viền
-                        </span>
-                        <div className="flex gap-1">
-                          {(["solid", "dashed", "dotted"] as const).map((st) => (
-                            <button
-                              key={st}
-                              type="button"
-                              onClick={() => updateNode(selectedNode.id, { strokeStyle: st })}
-                              className={cn(
-                                "flex-1 rounded px-1 py-1 text-[10px] font-medium border cursor-pointer",
-                                v.strokeStyle === st
-                                  ? "border-indigo-400 bg-indigo-500/25 text-white"
-                                  : "border-white/10 bg-white/5 text-slate-300",
-                              )}
-                            >
-                              {st === "solid" ? "Liền" : st === "dashed" ? "Đứt" : "Chấm"}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <div className="space-y-1">
-                        <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                          Cỡ chữ
-                        </span>
-                        <div className="flex gap-1">
-                          {(["sm", "md", "lg"] as const).map((sz) => (
-                            <button
-                              key={sz}
-                              type="button"
-                              onClick={() => updateNode(selectedNode.id, { fontSize: sz })}
-                              className={cn(
-                                "flex-1 rounded px-1 py-1 text-[10px] font-medium uppercase border cursor-pointer",
-                                v.fontSize === sz
-                                  ? "border-indigo-400 bg-indigo-500/25 text-white"
-                                  : "border-white/10 bg-white/5 text-slate-300",
-                              )}
-                            >
-                              {sz}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Opacity */}
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between text-[10px] text-slate-400">
-                        <span className="font-semibold uppercase tracking-wider">Độ mờ</span>
-                        <span className="font-mono">{v.opacity}%</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={20}
-                        max={100}
-                        step={5}
-                        value={v.opacity}
-                        onChange={(e) =>
-                          updateNode(selectedNode.id, { opacity: Number(e.target.value) })
-                        }
-                        className="w-full accent-indigo-400 cursor-pointer"
-                      />
-                    </div>
-
-                    {/* Layers & Actions */}
-                    <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-white/10">
-                      <button
-                        type="button"
-                        onClick={() => moveNodeLayer(selectedNode.id, "back")}
-                        className="flex items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/5 py-1 text-[11px] text-slate-300 hover:bg-white/10 cursor-pointer"
-                      >
-                        <Layers className="h-3 w-3" />
-                        <span>Xuống dưới</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => moveNodeLayer(selectedNode.id, "front")}
-                        className="flex items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/5 py-1 text-[11px] text-slate-300 hover:bg-white/10 cursor-pointer"
-                      >
-                        <Layers className="h-3 w-3" />
-                        <span>Lên trên</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={duplicateSelectedNode}
-                        className="flex items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/5 py-1 text-[11px] text-slate-300 hover:bg-white/10 cursor-pointer"
-                      >
-                        <Copy className="h-3 w-3" />
-                        <span>Nhân bản</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={deleteSelected}
-                        className="flex items-center justify-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/15 py-1 text-[11px] text-rose-300 hover:bg-rose-500/25 cursor-pointer"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                        <span>Xóa</span>
-                      </button>
-                    </div>
-                  </>
-                )
-              })()}
-
-              {selectedEdge && (
-                <>
-                  <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                    <span className="font-semibold text-white">Thuộc tính mũi tên</span>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedEdgeId(null)}
-                      className="text-slate-400 hover:text-white cursor-pointer"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      Nhãn đường nối
-                    </label>
-                    <input
-                      type="text"
-                      value={selectedEdge.label || ""}
-                      onChange={(e) => updateEdge(selectedEdge.id, { label: e.target.value })}
-                      placeholder="VD: Có / Không..."
-                      className="w-full rounded-lg border border-white/10 bg-black/30 px-2 py-1 text-xs text-white focus:border-indigo-400 focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      Kiểu đường nối
-                    </span>
-                    <div className="grid grid-cols-3 gap-1">
-                      {(["elbow", "curved", "straight"] as const).map((st) => (
-                        <button
-                          key={st}
-                          type="button"
-                          onClick={() => updateEdge(selectedEdge.id, { style: st })}
-                          className={cn(
-                            "rounded py-1 text-[10px] font-medium border cursor-pointer",
-                            (selectedEdge.style || "elbow") === st
-                              ? "border-indigo-400 bg-indigo-500/25 text-white"
-                              : "border-white/10 bg-white/5 text-slate-300",
-                          )}
-                        >
-                          {st === "elbow" ? "Gấp khúc" : st === "curved" ? "Cong" : "Thẳng"}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      Nét vẽ
-                    </span>
-                    <div className="grid grid-cols-3 gap-1">
-                      {(["solid", "dashed", "dotted"] as const).map((st) => (
-                        <button
-                          key={st}
-                          type="button"
-                          onClick={() => updateEdge(selectedEdge.id, { strokeStyle: st })}
-                          className={cn(
-                            "rounded py-1 text-[10px] font-medium border cursor-pointer",
-                            (selectedEdge.strokeStyle || "solid") === st
-                              ? "border-indigo-400 bg-indigo-500/25 text-white"
-                              : "border-white/10 bg-white/5 text-slate-300",
-                          )}
-                        >
-                          {st === "solid" ? "Liền" : st === "dashed" ? "Đứt" : "Chấm"}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={deleteSelected}
-                    className="flex w-full items-center justify-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/15 py-1.5 text-[11px] text-rose-300 hover:bg-rose-500/25 cursor-pointer"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Xóa mũi tên</span>
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-
           {/* ─── FLOATING BOTTOM-LEFT: ZOOM, FIT, VIEW TOGGLES, HISTORY ─── */}
-          <div className="absolute bottom-4 left-4 z-30 flex flex-wrap items-center gap-2">
-            {/* Zoom Group */}
-            <div className="flex h-8 items-center rounded-lg border border-white/15 bg-[#181a1f]/95 shadow-lg backdrop-blur-md">
+          <div className="absolute bottom-3.5 left-3.5 z-30 flex flex-wrap items-center gap-2">
+            <div className="flex h-8 items-center rounded-lg border border-slate-200/90 bg-white/95 shadow-sm backdrop-blur-md">
               <button
                 type="button"
                 onClick={() => zoomAtCenter(-0.12)}
                 title="Thu nhỏ"
-                className="flex h-full w-8 items-center justify-center text-slate-300 hover:text-white cursor-pointer"
+                className="flex h-full w-8 items-center justify-center text-slate-600 hover:text-slate-950 cursor-pointer"
               >
                 <ZoomOut className="h-3.5 w-3.5" />
               </button>
@@ -1837,7 +1838,7 @@ export function KnowledgeCanvasEditor({
                 type="button"
                 onClick={fitWholeBoard}
                 title="Click để vừa màn hình"
-                className="px-2 text-xs font-medium tabular-nums text-slate-200 hover:text-white cursor-pointer"
+                className="px-2 text-xs font-medium tabular-nums text-slate-700 hover:text-slate-950 cursor-pointer"
               >
                 {Math.round(zoom * 100)}%
               </button>
@@ -1845,31 +1846,29 @@ export function KnowledgeCanvasEditor({
                 type="button"
                 onClick={() => zoomAtCenter(0.12)}
                 title="Phóng to"
-                className="flex h-full w-8 items-center justify-center text-slate-300 hover:text-white cursor-pointer"
+                className="flex h-full w-8 items-center justify-center text-slate-600 hover:text-slate-950 cursor-pointer"
               >
                 <ZoomIn className="h-3.5 w-3.5" />
               </button>
             </div>
 
-            {/* Zoom to Fit */}
             <button
               type="button"
               onClick={fitWholeBoard}
               title="Vừa màn hình (Shift+1)"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-[#181a1f]/95 text-slate-300 shadow-lg backdrop-blur-md hover:bg-white/10 hover:text-white cursor-pointer"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200/90 bg-white/95 text-slate-600 shadow-sm backdrop-blur-md hover:bg-slate-50 hover:text-slate-950 cursor-pointer"
             >
               <Maximize2 className="h-3.5 w-3.5" />
             </button>
 
-            {/* View Toggle Group */}
-            <div className="flex h-8 items-center rounded-lg border border-white/15 bg-[#181a1f]/95 p-0.5 shadow-lg backdrop-blur-md">
+            <div className="flex h-8 items-center rounded-lg border border-slate-200/90 bg-white/95 p-0.5 shadow-sm backdrop-blur-md">
               <button
                 type="button"
                 onClick={() => setShowGrid((v) => !v)}
                 title="Bật/Tắt lưới"
                 className={cn(
                   "flex h-7 w-7 items-center justify-center rounded-md cursor-pointer transition-colors",
-                  showGrid ? "bg-white/15 text-white" : "text-slate-400 hover:text-white",
+                  showGrid ? "bg-slate-100 text-slate-900" : "text-slate-400 hover:text-slate-700",
                 )}
               >
                 <Grid className="h-3.5 w-3.5" />
@@ -1880,7 +1879,7 @@ export function KnowledgeCanvasEditor({
                 title="Bám lưới 16px"
                 className={cn(
                   "flex h-7 w-7 items-center justify-center rounded-md cursor-pointer transition-colors",
-                  snapToGrid ? "bg-white/15 text-white" : "text-slate-400 hover:text-white",
+                  snapToGrid ? "bg-slate-100 text-slate-900" : "text-slate-400 hover:text-slate-700",
                 )}
               >
                 <Magnet className="h-3.5 w-3.5" />
@@ -1892,7 +1891,7 @@ export function KnowledgeCanvasEditor({
                   title={viewOnlyLock ? "Mở khóa chỉnh sửa" : "Khóa chế độ chỉ xem"}
                   className={cn(
                     "flex h-7 w-7 items-center justify-center rounded-md cursor-pointer transition-colors",
-                    viewOnlyLock ? "bg-amber-500/25 text-amber-300" : "text-slate-400 hover:text-white",
+                    viewOnlyLock ? "bg-amber-100 text-amber-700" : "text-slate-400 hover:text-slate-700",
                   )}
                 >
                   {viewOnlyLock ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
@@ -1900,15 +1899,14 @@ export function KnowledgeCanvasEditor({
               )}
             </div>
 
-            {/* History Group */}
             {isInteractiveEdit && (
-              <div className="flex h-8 items-center rounded-lg border border-white/15 bg-[#181a1f]/95 shadow-lg backdrop-blur-md">
+              <div className="flex h-8 items-center rounded-lg border border-slate-200/90 bg-white/95 shadow-sm backdrop-blur-md">
                 <button
                   type="button"
                   onClick={handleUndo}
                   disabled={history.length === 0}
                   title="Hoàn tác (Ctrl+Z)"
-                  className="flex h-full w-8 items-center justify-center text-slate-300 hover:text-white disabled:opacity-35 cursor-pointer"
+                  className="flex h-full w-8 items-center justify-center text-slate-600 hover:text-slate-950 disabled:opacity-35 cursor-pointer"
                 >
                   <Undo2 className="h-3.5 w-3.5" />
                 </button>
@@ -1917,7 +1915,7 @@ export function KnowledgeCanvasEditor({
                   onClick={handleRedo}
                   disabled={redoStack.length === 0}
                   title="Làm lại (Ctrl+Shift+Z)"
-                  className="flex h-full w-8 items-center justify-center text-slate-300 hover:text-white disabled:opacity-35 cursor-pointer"
+                  className="flex h-full w-8 items-center justify-center text-slate-600 hover:text-slate-950 disabled:opacity-35 cursor-pointer"
                 >
                   <Redo2 className="h-3.5 w-3.5" />
                 </button>
@@ -1927,21 +1925,21 @@ export function KnowledgeCanvasEditor({
 
           {/* ─── FLOATING BOTTOM-RIGHT: FRAME STEPPER ─── */}
           {frames.length > 0 && (
-            <div className="absolute right-4 bottom-4 z-30">
+            <div className="absolute right-3.5 bottom-3.5 z-30">
               {frameMenuOpen && (
-                <div className="mb-2 w-52 rounded-xl border border-white/15 bg-[#181a1f] p-1.5 shadow-2xl text-xs">
+                <div className="mb-2 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl text-xs">
                   <button
                     type="button"
                     onClick={() => {
                       fitWholeBoard()
                       setFrameMenuOpen(false)
                     }}
-                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-200 hover:bg-white/10 cursor-pointer"
+                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 cursor-pointer"
                   >
                     <span>Toàn bộ Board</span>
                     <span className="text-[10px] text-slate-400">{nonFrameItems.length}</span>
                   </button>
-                  <div className="my-1 border-t border-white/10" />
+                  <div className="my-1 border-t border-slate-100" />
                   {frames.map((fr, idx) => (
                     <button
                       key={fr.id}
@@ -1950,7 +1948,7 @@ export function KnowledgeCanvasEditor({
                         focusFrame(fr, idx)
                         setFrameMenuOpen(false)
                       }}
-                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-200 hover:bg-white/10 cursor-pointer"
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 cursor-pointer"
                     >
                       <span className="truncate">{fr.label}</span>
                       <span className="text-[10px] text-slate-400">
@@ -1961,7 +1959,7 @@ export function KnowledgeCanvasEditor({
                 </div>
               )}
 
-              <div className="flex h-8 items-center rounded-lg border border-white/15 bg-[#181a1f]/95 shadow-lg backdrop-blur-md">
+              <div className="flex h-8 items-center rounded-lg border border-slate-200/90 bg-white/95 shadow-sm backdrop-blur-md">
                 <button
                   type="button"
                   title="Frame trước ([)"
@@ -1969,14 +1967,14 @@ export function KnowledgeCanvasEditor({
                     const nextIdx = (activeFrameIdx - 1 + frames.length) % frames.length
                     focusFrame(frames[nextIdx], nextIdx)
                   }}
-                  className="flex h-full w-8 items-center justify-center text-slate-300 hover:text-white cursor-pointer"
+                  className="flex h-full w-8 items-center justify-center text-slate-600 hover:text-slate-950 cursor-pointer"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
                 </button>
                 <button
                   type="button"
                   onClick={() => setFrameMenuOpen((v) => !v)}
-                  className="flex items-center gap-1.5 px-2.5 text-xs font-medium text-slate-200 hover:text-white cursor-pointer"
+                  className="flex items-center gap-1.5 px-2.5 text-xs font-medium text-slate-700 hover:text-slate-950 cursor-pointer"
                 >
                   <span># {frames.length} Frames</span>
                   <ChevronDown className="h-3 w-3 text-slate-400" />
@@ -1988,7 +1986,7 @@ export function KnowledgeCanvasEditor({
                     const nextIdx = (activeFrameIdx + 1) % frames.length
                     focusFrame(frames[nextIdx], nextIdx)
                   }}
-                  className="flex h-full w-8 items-center justify-center text-slate-300 hover:text-white cursor-pointer"
+                  className="flex h-full w-8 items-center justify-center text-slate-600 hover:text-slate-950 cursor-pointer"
                 >
                   <ChevronRight className="h-3.5 w-3.5" />
                 </button>
@@ -1997,59 +1995,43 @@ export function KnowledgeCanvasEditor({
           )}
         </section>
 
-        {/* ─── RIGHT DOCKED BOARD PANEL (Frames / Library / Cài đặt) ─── */}
+        {/* ─── RIGHT DOCKED BOARD PANEL (Clean Light Mode) ─── */}
         {panelOpen && (
-          <aside className="flex w-72 shrink-0 flex-col border-l border-white/10 bg-[#141518]">
-            {/* Segmented Tabs */}
-            <div className="shrink-0 border-b border-white/10 p-2">
-              <div className="grid grid-cols-3 gap-1 rounded-lg bg-white/5 p-0.5 text-xs">
+          <aside className="flex w-72 shrink-0 flex-col border-l border-slate-200/90 bg-white">
+            <div className="shrink-0 border-b border-slate-100 p-2">
+              <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-0.5 text-xs">
                 <button
                   type="button"
                   onClick={() => setPanelTab("frames")}
                   className={cn(
                     "rounded-md py-1 font-medium transition-colors cursor-pointer",
                     panelTab === "frames"
-                      ? "bg-white/15 text-white shadow-xs"
-                      : "text-slate-400 hover:text-slate-200",
+                      ? "bg-white text-slate-900 shadow-2xs"
+                      : "text-slate-500 hover:text-slate-900",
                   )}
                 >
                   Frames
                 </button>
-                {!readOnly ? (
-                  <button
-                    type="button"
-                    onClick={() => setPanelTab("library")}
-                    className={cn(
-                      "rounded-md py-1 font-medium transition-colors cursor-pointer",
-                      panelTab === "library"
-                        ? "bg-white/15 text-white shadow-xs"
-                        : "text-slate-400 hover:text-slate-200",
-                    )}
-                  >
-                    Library
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setPanelTab("library")}
-                    className={cn(
-                      "rounded-md py-1 font-medium transition-colors cursor-pointer",
-                      panelTab === "library"
-                        ? "bg-white/15 text-white shadow-xs"
-                        : "text-slate-400 hover:text-slate-200",
-                    )}
-                  >
-                    Tổng quan
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setPanelTab("library")}
+                  className={cn(
+                    "rounded-md py-1 font-medium transition-colors cursor-pointer",
+                    panelTab === "library"
+                      ? "bg-white text-slate-900 shadow-2xs"
+                      : "text-slate-500 hover:text-slate-900",
+                  )}
+                >
+                  {readOnly ? "Tổng quan" : "Mẫu & Khối"}
+                </button>
                 <button
                   type="button"
                   onClick={() => setPanelTab("settings")}
                   className={cn(
                     "rounded-md py-1 font-medium transition-colors cursor-pointer",
                     panelTab === "settings"
-                      ? "bg-white/15 text-white shadow-xs"
-                      : "text-slate-400 hover:text-slate-200",
+                      ? "bg-white text-slate-900 shadow-2xs"
+                      : "text-slate-500 hover:text-slate-900",
                   )}
                 >
                   {readOnly ? "Ghi chú" : "Cài đặt"}
@@ -2057,7 +2039,6 @@ export function KnowledgeCanvasEditor({
               </div>
             </div>
 
-            {/* Tab Content */}
             <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 text-xs">
               {panelTab === "frames" && (
                 <>
@@ -2068,13 +2049,13 @@ export function KnowledgeCanvasEditor({
                       value={boardSearch}
                       onChange={(e) => setBoardSearch(e.target.value)}
                       placeholder="Tìm trên board..."
-                      className="h-8 w-full rounded-lg border border-white/10 bg-white/5 pl-8 pr-7 text-xs text-white placeholder:text-slate-500 focus:border-white/25 focus:outline-none"
+                      className="h-8 w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-7 text-xs text-slate-800 placeholder:text-slate-400 focus:bg-white focus:border-slate-400 focus:outline-none"
                     />
                     {boardSearch && (
                       <button
                         type="button"
                         onClick={() => setBoardSearch("")}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
@@ -2087,7 +2068,7 @@ export function KnowledgeCanvasEditor({
                         Kết quả ({filteredSearchNodes.length})
                       </span>
                       {filteredSearchNodes.length === 0 ? (
-                        <p className="py-6 text-center text-slate-500">Không tìm thấy khối phù hợp</p>
+                        <p className="py-6 text-center text-slate-400">Không tìm thấy khối phù hợp</p>
                       ) : (
                         filteredSearchNodes.map((n) => (
                           <button
@@ -2097,9 +2078,9 @@ export function KnowledgeCanvasEditor({
                               fitBoundsToViewport([n], 160)
                               setSelectedNodeId(n.id)
                             }}
-                            className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-white/10 cursor-pointer"
+                            className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-slate-100 cursor-pointer"
                           >
-                            <span className="truncate font-medium text-slate-200">{n.label}</span>
+                            <span className="truncate font-medium text-slate-800">{n.label}</span>
                             <span className="text-[10px] text-slate-400 shrink-0">{n.type}</span>
                           </button>
                         ))
@@ -2110,15 +2091,15 @@ export function KnowledgeCanvasEditor({
                       <button
                         type="button"
                         onClick={fitWholeBoard}
-                        className="flex w-full items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-2 text-left hover:bg-white/10 cursor-pointer"
+                        className="flex w-full items-center gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/70 px-2.5 py-2 text-left hover:bg-slate-100 cursor-pointer"
                       >
-                        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/10 text-slate-200">
+                        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white border border-slate-200 text-slate-700">
                           <Maximize2 className="h-3.5 w-3.5" />
                         </div>
                         <div className="min-w-0">
-                          <p className="font-semibold text-white">Whole Board</p>
-                          <p className="text-[11px] text-slate-400">
-                            {frames.length} frames · {nonFrameItems.length} items
+                          <p className="font-semibold text-slate-900">Toàn bộ Board</p>
+                          <p className="text-[11px] text-slate-500">
+                            {frames.length} frames · {nonFrameItems.length} khối
                           </p>
                         </div>
                       </button>
@@ -2134,16 +2115,16 @@ export function KnowledgeCanvasEditor({
                             className={cn(
                               "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors cursor-pointer",
                               active
-                                ? "bg-white/10 ring-1 ring-white/20"
-                                : "hover:bg-white/[0.06]",
+                                ? "bg-blue-50/80 ring-1 ring-blue-200"
+                                : "hover:bg-slate-100",
                             )}
                           >
-                            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.03] text-slate-300">
+                            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600">
                               <FrameIcon className="h-3.5 w-3.5" />
                             </div>
                             <div className="min-w-0 flex-1">
-                              <p className="truncate font-medium text-slate-100">{frame.label}</p>
-                              <p className="text-[11px] text-slate-400">{count} items</p>
+                              <p className="truncate font-medium text-slate-800">{frame.label}</p>
+                              <p className="text-[11px] text-slate-500">{count} khối</p>
                             </div>
                           </button>
                         )
@@ -2165,7 +2146,7 @@ export function KnowledgeCanvasEditor({
                           key={blk.id}
                           type="button"
                           onClick={() => addLibraryBlockToCenter(blk)}
-                          className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-2 text-left text-slate-200 hover:bg-white/10 cursor-pointer"
+                          className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/60 px-2.5 py-2 text-left text-slate-700 hover:bg-slate-100 cursor-pointer"
                         >
                           <span
                             className="h-2 w-2 rounded-full shrink-0"
@@ -2177,9 +2158,9 @@ export function KnowledgeCanvasEditor({
                     </div>
                   </div>
 
-                  <div className="space-y-2 border-t border-white/10 pt-3">
+                  <div className="space-y-2 border-t border-slate-100 pt-3">
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      Templates ({CANVAS_TEMPLATES.length})
+                      Mẫu có sẵn ({CANVAS_TEMPLATES.length})
                     </span>
                     <div className="space-y-1.5">
                       {CANVAS_TEMPLATES.map((tpl) => (
@@ -2187,10 +2168,10 @@ export function KnowledgeCanvasEditor({
                           key={tpl.id}
                           type="button"
                           onClick={() => applyTemplate(tpl.id)}
-                          className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-left hover:bg-white/10 cursor-pointer"
+                          className="w-full rounded-xl border border-slate-200/80 bg-slate-50/50 px-3 py-2 text-left hover:bg-slate-100 cursor-pointer"
                         >
-                          <p className="font-semibold text-white">{tpl.label}</p>
-                          <p className="mt-0.5 text-[11px] text-slate-400 leading-snug">
+                          <p className="font-semibold text-slate-900">{tpl.label}</p>
+                          <p className="mt-0.5 text-[11px] text-slate-500 leading-snug">
                             {tpl.description}
                           </p>
                         </button>
@@ -2202,20 +2183,20 @@ export function KnowledgeCanvasEditor({
 
               {panelTab === "library" && readOnly && (
                 <div className="space-y-3">
-                  <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-1.5">
+                  <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 space-y-1.5">
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                       Thống kê Board
                     </p>
-                    <p className="text-slate-200">{frames.length} Frames nhóm</p>
-                    <p className="text-slate-200">{nonFrameItems.length} Khối nội dung</p>
-                    <p className="text-slate-200">{edges.length} Đường kết nối</p>
+                    <p className="text-slate-700">{frames.length} Frames nhóm</p>
+                    <p className="text-slate-700">{nonFrameItems.length} Khối nội dung</p>
+                    <p className="text-slate-700">{edges.length} Đường kết nối</p>
                   </div>
                   {summary && (
-                    <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-1">
+                    <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 space-y-1">
                       <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                         Mô tả
                       </p>
-                      <p className="text-slate-300 leading-relaxed">{summary}</p>
+                      <p className="text-slate-600 leading-relaxed">{summary}</p>
                     </div>
                   )}
                 </div>
@@ -2228,7 +2209,7 @@ export function KnowledgeCanvasEditor({
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                         Ghi chú bổ sung
                       </span>
-                      <p className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-slate-300 leading-relaxed whitespace-pre-wrap">
+                      <p className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 text-slate-600 leading-relaxed whitespace-pre-wrap">
                         {notes || "Chưa có ghi chú bổ sung cho bảng vẽ này."}
                       </p>
                     </div>
@@ -2246,7 +2227,7 @@ export function KnowledgeCanvasEditor({
                             setDirty(true)
                           }}
                           placeholder="Mục đích của luồng này..."
-                          className="w-full rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-white/25 focus:outline-none resize-none"
+                          className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:bg-white focus:border-slate-400 focus:outline-none resize-none"
                         />
                       </div>
 
@@ -2260,7 +2241,7 @@ export function KnowledgeCanvasEditor({
                             setCategory(e.target.value)
                             setDirty(true)
                           }}
-                          className="h-8 w-full rounded-lg border border-white/10 bg-[#1c1f26] px-2 text-xs text-white focus:outline-none"
+                          className="h-8 w-full rounded-lg border border-slate-200 bg-slate-50 px-2 text-xs text-slate-800 focus:outline-none"
                         >
                           {KNOWLEDGE_CATEGORIES.map((c) => (
                             <option key={c} value={c}>
@@ -2278,37 +2259,35 @@ export function KnowledgeCanvasEditor({
                           {tags.map((t) => (
                             <span
                               key={t}
-                              className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2 py-0.5 text-[11px] text-slate-200"
+                              className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700"
                             >
                               #{t}
                               <button
                                 type="button"
                                 onClick={() => setTags(tags.filter((x) => x !== t))}
-                                className="text-slate-400 hover:text-white cursor-pointer"
+                                className="text-slate-400 hover:text-slate-800 cursor-pointer"
                               >
                                 <X className="h-3 w-3" />
                               </button>
                             </span>
                           ))}
                         </div>
-                        <div className="flex gap-1.5">
-                          <input
-                            type="text"
-                            value={tagInput}
-                            onChange={(e) => setTagInput(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" && tagInput.trim()) {
-                                e.preventDefault()
-                                if (!tags.includes(tagInput.trim())) {
-                                  setTags([...tags, tagInput.trim()])
-                                }
-                                setTagInput("")
+                        <input
+                          type="text"
+                          value={tagInput}
+                          onChange={(e) => setTagInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && tagInput.trim()) {
+                              e.preventDefault()
+                              if (!tags.includes(tagInput.trim())) {
+                                setTags([...tags, tagInput.trim()])
                               }
-                            }}
-                            placeholder="Thêm tag + Enter"
-                            className="h-7 flex-1 rounded-lg border border-white/10 bg-white/5 px-2 text-xs text-white placeholder:text-slate-500 focus:outline-none"
-                          />
-                        </div>
+                              setTagInput("")
+                            }
+                          }}
+                          placeholder="Thêm tag + Enter"
+                          className="h-7 w-full rounded-lg border border-slate-200 bg-slate-50 px-2 text-xs text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none"
+                        />
                       </div>
 
                       <div className="space-y-1.5">
@@ -2323,13 +2302,13 @@ export function KnowledgeCanvasEditor({
                             setDirty(true)
                           }}
                           placeholder="Ghi chú bối cảnh, liên kết Figma..."
-                          className="w-full rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-white/25 focus:outline-none resize-none"
+                          className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:bg-white focus:border-slate-400 focus:outline-none resize-none"
                         />
                       </div>
 
-                      <label className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-medium text-slate-200 cursor-pointer">
+                      <label className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs font-medium text-slate-700 cursor-pointer">
                         <span className="inline-flex items-center gap-2">
-                          <Pin className="h-3.5 w-3.5 text-amber-400" />
+                          <Pin className="h-3.5 w-3.5 text-amber-500" />
                           <span>Ghim lên đầu trang</span>
                         </span>
                         <input
@@ -2343,9 +2322,9 @@ export function KnowledgeCanvasEditor({
                         />
                       </label>
 
-                      <label className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-medium text-slate-200 cursor-pointer">
+                      <label className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs font-medium text-slate-700 cursor-pointer">
                         <span className="inline-flex items-center gap-2">
-                          <MessageSquare className="h-3.5 w-3.5 text-slate-300" />
+                          <MessageSquare className="h-3.5 w-3.5 text-slate-500" />
                           <span>Cho phép bình luận</span>
                         </span>
                         <input
@@ -2355,11 +2334,11 @@ export function KnowledgeCanvasEditor({
                             setCommentsLocked(!e.target.checked)
                             setDirty(true)
                           }}
-                          className="accent-indigo-500 rounded"
+                          className="accent-slate-900 rounded"
                         />
                       </label>
 
-                      <div className="rounded-xl bg-white p-2.5 text-slate-900">
+                      <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-2.5">
                         <KnowledgeVisibilityControl
                           visibility={visibility}
                           allowedRoles={allowedRoles}
@@ -2379,22 +2358,22 @@ export function KnowledgeCanvasEditor({
         )}
       </div>
 
-      {/* ─── EXPORT MODAL ─── */}
+      {/* ─── EXPORT MODAL (Light Mode) ─── */}
       {exportModalOpen && (
         <div
           onClick={() => setExportModalOpen(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-white/15 bg-[#181a1f] p-5 text-slate-100 shadow-2xl space-y-4"
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-2xl space-y-4"
           >
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <h3 className="text-sm font-bold text-white">Export Board</h3>
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-bold text-slate-900">Export Board</h3>
               <button
                 type="button"
                 onClick={() => setExportModalOpen(false)}
-                className="text-slate-400 hover:text-white cursor-pointer"
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -2402,8 +2381,8 @@ export function KnowledgeCanvasEditor({
 
             <div className="space-y-3 text-xs">
               <div className="flex items-center justify-between">
-                <span className="text-slate-300 font-medium">Định dạng</span>
-                <div className="flex gap-1 rounded-lg bg-white/5 p-0.5">
+                <span className="text-slate-600 font-medium">Định dạng</span>
+                <div className="flex gap-1 rounded-lg bg-slate-100 p-0.5">
                   {(["png", "svg"] as const).map((fmt) => (
                     <button
                       key={fmt}
@@ -2411,7 +2390,7 @@ export function KnowledgeCanvasEditor({
                       onClick={() => setExportFormat(fmt)}
                       className={cn(
                         "rounded-md px-3 py-1 font-semibold uppercase cursor-pointer",
-                        exportFormat === fmt ? "bg-white text-slate-950" : "text-slate-400",
+                        exportFormat === fmt ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500",
                       )}
                     >
                       {fmt}
@@ -2422,8 +2401,8 @@ export function KnowledgeCanvasEditor({
 
               {exportFormat === "png" && (
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-300 font-medium">Độ phân giải</span>
-                  <div className="flex gap-1 rounded-lg bg-white/5 p-0.5">
+                  <span className="text-slate-600 font-medium">Độ phân giải</span>
+                  <div className="flex gap-1 rounded-lg bg-slate-100 p-0.5">
                     {([1, 2] as const).map((sc) => (
                       <button
                         key={sc}
@@ -2431,7 +2410,7 @@ export function KnowledgeCanvasEditor({
                         onClick={() => setExportScale(sc)}
                         className={cn(
                           "rounded-md px-3 py-1 font-semibold cursor-pointer",
-                          exportScale === sc ? "bg-white text-slate-950" : "text-slate-400",
+                          exportScale === sc ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500",
                         )}
                       >
                         {sc}x
@@ -2442,13 +2421,13 @@ export function KnowledgeCanvasEditor({
               )}
 
               <div className="flex items-center justify-between">
-                <span className="text-slate-300 font-medium">Nền xuất file</span>
-                <div className="flex gap-1 rounded-lg bg-white/5 p-0.5">
+                <span className="text-slate-600 font-medium">Nền xuất file</span>
+                <div className="flex gap-1 rounded-lg bg-slate-100 p-0.5">
                   {(
                     [
-                      { id: "dark", label: "Dark" },
-                      { id: "light", label: "Light" },
+                      { id: "light", label: "Sáng" },
                       { id: "transparent", label: "Trong suốt" },
+                      { id: "dark", label: "Tối" },
                     ] as const
                   ).map((bgOpt) => (
                     <button
@@ -2457,7 +2436,7 @@ export function KnowledgeCanvasEditor({
                       onClick={() => setExportBg(bgOpt.id)}
                       className={cn(
                         "rounded-md px-2.5 py-1 font-medium cursor-pointer",
-                        exportBg === bgOpt.id ? "bg-white text-slate-950" : "text-slate-400",
+                        exportBg === bgOpt.id ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500",
                       )}
                     >
                       {bgOpt.label}
@@ -2467,13 +2446,12 @@ export function KnowledgeCanvasEditor({
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-white/10">
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => setExportModalOpen(false)}
-                className="border-white/15 bg-transparent text-slate-200 hover:bg-white/10"
               >
                 Đóng
               </Button>
@@ -2497,7 +2475,7 @@ export function KnowledgeCanvasEditor({
                     setExporting(false)
                   }
                 }}
-                className="bg-white text-slate-950 hover:bg-slate-200 font-semibold"
+                className="bg-slate-900 text-white hover:bg-slate-800 font-semibold"
               >
                 {exporting ? "Đang xuất..." : "Tải xuống"}
               </Button>
@@ -2506,44 +2484,42 @@ export function KnowledgeCanvasEditor({
         </div>
       )}
 
-      {/* ─── KEYBOARD SHORTCUTS MODAL ─── */}
+      {/* ─── KEYBOARD SHORTCUTS MODAL (Light Mode) ─── */}
       {shortcutsOpen && (
         <div
           onClick={() => setShortcutsOpen(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-white/15 bg-[#181a1f] p-5 text-slate-100 shadow-2xl space-y-4 text-xs"
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-2xl space-y-4 text-xs"
           >
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <h3 className="text-sm font-bold text-white">Phím tắt Whiteboard</h3>
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-bold text-slate-900">Phím tắt & Thao tác nhanh</h3>
               <button
                 type="button"
                 onClick={() => setShortcutsOpen(false)}
-                className="text-slate-400 hover:text-white cursor-pointer"
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
             <div className="grid grid-cols-2 gap-x-6 gap-y-2">
               {[
-                ["H", "Kéo trang (Hand)"],
-                ["V", "Chọn (Select)"],
-                ["F", "Thêm Frame"],
-                ["R / D / O", "Rect / Thoi / Elip"],
-                ["S / T", "Sticky / Chữ"],
-                ["A / P / E", "Mũi tên / Vẽ / Tẩy"],
+                ["Nhấp đúp nền", "Thêm Sticky Note"],
+                ["Nhấn + trên khối", "Tạo & nối bước mới"],
+                ["Kéo + sang khối khác", "Nối mũi tên nhanh"],
+                ["Nhấp đúp khối", "Sửa chữ trực tiếp"],
+                ["H / V", "Kéo trang / Chọn"],
+                ["S / R / D", "Sticky / Bước / Thoi"],
+                ["A / P / T", "Mũi tên / Vẽ / Chữ"],
                 ["Shift + 1", "Vừa màn hình"],
-                ["[ / ]", "Frame trước / sau"],
                 ["Ctrl + Z", "Hoàn tác"],
-                ["Ctrl + D", "Nhân bản khối"],
-                ["Double click", "Sửa chữ trực tiếp"],
                 ["Delete", "Xóa khối đã chọn"],
               ].map(([key, desc]) => (
                 <div key={key} className="flex items-center justify-between gap-2 py-0.5">
-                  <span className="text-slate-300">{desc}</span>
-                  <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-slate-200">
+                  <span className="text-slate-600">{desc}</span>
+                  <kbd className="rounded bg-slate-100 border border-slate-200 px-1.5 py-0.5 font-mono text-[10px] text-slate-700">
                     {key}
                   </kbd>
                 </div>

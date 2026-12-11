@@ -12,63 +12,63 @@ export const FILL_PRESETS: Record<
   { label: string; bg: string; text: string; border: string; swatch: string }
 > = {
   transparent: {
-    label: "Trong suốt",
-    bg: "transparent",
-    text: "#f1f5f9",
+    label: "Trắng",
+    bg: "#ffffff",
+    text: "#0f172a",
     border: "#cbd5e1",
-    swatch: "transparent",
+    swatch: "#ffffff",
   },
   amber: {
-    label: "Vàng hổ phách",
-    bg: "#3b2f0b",
-    text: "#fde68a",
-    border: "#785d17",
-    swatch: "#ca8a04",
+    label: "Vàng",
+    bg: "#fef3c7",
+    text: "#78350f",
+    border: "#fcd34d",
+    swatch: "#f59e0b",
   },
   blue: {
     label: "Xanh dương",
-    bg: "#1b3554",
-    text: "#bfdbfe",
-    border: "#2f5785",
+    bg: "#dbeafe",
+    text: "#1e3a8a",
+    border: "#93c5fd",
     swatch: "#3b82f6",
   },
   coral: {
-    label: "Đỏ san hô",
-    bg: "#4c2427",
-    text: "#fecdd3",
-    border: "#7f393e",
-    swatch: "#e11d48",
+    label: "Hồng đỏ",
+    bg: "#ffe4e6",
+    text: "#881337",
+    border: "#fda4af",
+    swatch: "#f43f5e",
   },
   green: {
-    label: "Xanh lục",
-    bg: "#0b4022",
-    text: "#bbf7d0",
-    border: "#186b3c",
-    swatch: "#16a34a",
+    label: "Xanh lá",
+    bg: "#dcfce7",
+    text: "#14532d",
+    border: "#86efac",
+    swatch: "#22c55e",
   },
   violet: {
     label: "Tím",
-    bg: "#372c56",
-    text: "#ddd6fe",
-    border: "#5b488d",
+    bg: "#ede9fe",
+    text: "#4c1d95",
+    border: "#c4b5fd",
     swatch: "#8b5cf6",
   },
   slate: {
-    label: "Xám tối",
-    bg: "#1f2229",
-    text: "#e2e8f0",
-    border: "#3b4252",
-    swatch: "#64748b",
+    label: "Xám nhạt",
+    bg: "#f1f5f9",
+    text: "#1e293b",
+    border: "#cbd5e1",
+    swatch: "#94a3b8",
   },
 }
 
 export const STROKE_SWATCHES = [
-  "#e2e8f0",
+  "#334155",
   "#ef4444",
-  "#22c55e",
-  "#3b82f6",
-  "#f59e0b",
-  "#a855f7",
+  "#16a34a",
+  "#2563eb",
+  "#d97706",
+  "#7c3aed",
   "transparent",
 ] as const
 
@@ -85,12 +85,20 @@ export interface ResolvedNodeVisuals {
   opacity: number
 }
 
+function normalizeLegacyStroke(rawStroke: string | undefined, fallback: string, isFrame = false): string {
+  if (!rawStroke) return fallback
+  const lower = rawStroke.toLowerCase()
+  if (lower === "#e2e8f0" || lower === "#cbd5e1") return isFrame ? "#cbd5e1" : "#334155"
+  if (lower === "#4b5563" && isFrame) return "#cbd5e1"
+  return rawStroke
+}
+
 export function resolveNodeVisuals(node: CanvasNode): ResolvedNodeVisuals {
   let shapeKind: ResolvedShapeKind = "rect"
-  let defaultW = 148
+  let defaultW = 152
   let defaultH = 62
   let defaultFill: CanvasFillPreset = "transparent"
-  let defaultStroke = node.color || "#e2e8f0"
+  let defaultStroke = node.color || "#334155"
 
   switch (node.type) {
     case "frame":
@@ -98,42 +106,42 @@ export function resolveNodeVisuals(node: CanvasNode): ResolvedNodeVisuals {
       defaultW = 360
       defaultH = 260
       defaultFill = "transparent"
-      defaultStroke = "#4b5563"
+      defaultStroke = "#cbd5e1"
       break
     case "start":
     case "ellipse":
       shapeKind = "ellipse"
-      defaultW = 144
+      defaultW = 148
       defaultH = 62
       defaultFill = node.type === "start" ? "green" : "transparent"
-      defaultStroke = node.type === "start" ? "#22c55e" : "#e2e8f0"
+      defaultStroke = node.type === "start" ? "#16a34a" : "#334155"
       break
     case "decision":
     case "diamond":
       shapeKind = "diamond"
-      defaultW = 142
+      defaultW = 144
       defaultH = 92
       defaultFill = "transparent"
-      defaultStroke = node.type === "decision" ? "#f59e0b" : "#e2e8f0"
+      defaultStroke = node.type === "decision" ? "#d97706" : "#334155"
       break
     case "system":
       shapeKind = "rect"
       defaultW = 156
       defaultH = 62
       defaultFill = "violet"
-      defaultStroke = "#8b5cf6"
+      defaultStroke = "#7c3aed"
       break
     case "note":
     case "sticky":
       shapeKind = "sticky"
       defaultW = 196
       defaultH = 74
-      defaultFill = node.type === "note" ? "amber" : "amber"
+      defaultFill = "amber"
       defaultStroke = "transparent"
       break
     case "text":
       shapeKind = "text"
-      defaultW = 210
+      defaultW = 220
       defaultH = 38
       defaultFill = "transparent"
       defaultStroke = "transparent"
@@ -142,10 +150,10 @@ export function resolveNodeVisuals(node: CanvasNode): ResolvedNodeVisuals {
     case "rect":
     default:
       shapeKind = "rect"
-      defaultW = 148
+      defaultW = 152
       defaultH = 62
       defaultFill = "transparent"
-      defaultStroke = node.color || "#e2e8f0"
+      defaultStroke = node.color || "#334155"
       break
   }
 
@@ -154,7 +162,7 @@ export function resolveNodeVisuals(node: CanvasNode): ResolvedNodeVisuals {
     width: Math.max(48, node.width ?? defaultW),
     height: Math.max(28, node.height ?? defaultH),
     fill: node.fill ?? defaultFill,
-    stroke: node.stroke ?? defaultStroke,
+    stroke: normalizeLegacyStroke(node.stroke, defaultStroke, shapeKind === "frame"),
     strokeStyle: node.strokeStyle ?? "solid",
     fontSize: node.fontSize ?? (shapeKind === "text" ? "sm" : "md"),
     opacity: node.opacity ?? 100,
@@ -215,7 +223,7 @@ export function computeEdgeGeometry(
   let y1: number
   let x2: number
   let y2: number
-  let horizontalDominant = Math.abs(dx) >= Math.abs(dy)
+  const horizontalDominant = Math.abs(dx) >= Math.abs(dy)
 
   if (horizontalDominant) {
     if (dx >= 0) {
@@ -266,7 +274,6 @@ export function computeEdgeGeometry(
     }
   }
 
-  // Orthogonal elbow routing
   if (horizontalDominant) {
     const mx = Math.round((x1 + x2) / 2)
     return {
@@ -295,38 +302,33 @@ export const CANVAS_TEMPLATES: Array<{
     description: "5 frames: Goals, User Flow, UI Notes, Open Questions, Decisions",
     data: {
       nodes: [
-        // Frame 1: Goals
-        { id: "f-goals", type: "frame", label: "Goals", x: 40, y: 40, width: 236, height: 292, stroke: "#4b5563" },
+        { id: "f-goals", type: "frame", label: "Goals", x: 40, y: 40, width: 236, height: 292, stroke: "#cbd5e1" },
         { id: "g1", type: "sticky", label: "Giảm thao tác nhập tay cho user", x: 60, y: 66, width: 196, height: 68, fill: "amber" },
         { id: "g2", type: "sticky", label: "Mục tiêu: giảm 30% thời gian thao tác", x: 60, y: 150, width: 196, height: 72, fill: "blue" },
         { id: "g3", type: "sticky", label: "Adoption: đạt 70% sau 30 ngày launch", x: 60, y: 238, width: 196, height: 72, fill: "blue" },
 
-        // Frame 2: User Flow
-        { id: "f-flow", type: "frame", label: "User Flow", x: 312, y: 40, width: 780, height: 320, stroke: "#4b5563" },
-        { id: "uf1", type: "rect", label: "Mở app", x: 340, y: 92, width: 112, height: 50, fill: "transparent", stroke: "#e2e8f0" },
-        { id: "uf2", type: "rect", label: "Chọn luồng", x: 488, y: 92, width: 116, height: 50, fill: "transparent", stroke: "#e2e8f0" },
-        { id: "uf3", type: "diamond", label: "Hợp lệ?", x: 642, y: 74, width: 118, height: 86, fill: "transparent", stroke: "#e2e8f0" },
-        { id: "uf4", type: "rect", label: "Xác thực OTP", x: 816, y: 92, width: 120, height: 50, fill: "transparent", stroke: "#e2e8f0" },
-        { id: "uf5", type: "rect", label: "Hoàn tất", x: 968, y: 92, width: 100, height: 50, fill: "transparent", stroke: "#22c55e" },
-        { id: "uf6", type: "rect", label: "Lưu nháp", x: 642, y: 232, width: 118, height: 50, fill: "transparent", stroke: "#e2e8f0" },
+        { id: "f-flow", type: "frame", label: "User Flow", x: 312, y: 40, width: 780, height: 320, stroke: "#cbd5e1" },
+        { id: "uf1", type: "rect", label: "Mở app", x: 340, y: 92, width: 112, height: 50, fill: "transparent", stroke: "#334155" },
+        { id: "uf2", type: "rect", label: "Chọn luồng", x: 488, y: 92, width: 116, height: 50, fill: "transparent", stroke: "#334155" },
+        { id: "uf3", type: "diamond", label: "Hợp lệ?", x: 642, y: 74, width: 118, height: 86, fill: "transparent", stroke: "#d97706" },
+        { id: "uf4", type: "rect", label: "Xác thực OTP", x: 816, y: 92, width: 120, height: 50, fill: "transparent", stroke: "#334155" },
+        { id: "uf5", type: "rect", label: "Hoàn tất", x: 968, y: 92, width: 100, height: 50, fill: "green", stroke: "#16a34a" },
+        { id: "uf6", type: "rect", label: "Lưu nháp", x: 642, y: 232, width: 118, height: 50, fill: "transparent", stroke: "#334155" },
         { id: "uf-note", type: "sticky", label: "User thường hủy nếu bước OTP chậm", x: 340, y: 214, width: 224, height: 68, fill: "coral" },
         { id: "uf-cap", type: "text", label: "App MBBank — Luồng giao dịch chính", x: 340, y: 300, width: 260, height: 32, fontSize: "sm" },
 
-        // Frame 3: UI Screen Notes
-        { id: "f-screen", type: "frame", label: "UI Screen Notes", x: 40, y: 392, width: 320, height: 274, stroke: "#4b5563" },
+        { id: "f-screen", type: "frame", label: "UI Screen Notes", x: 40, y: 392, width: 320, height: 274, stroke: "#cbd5e1" },
         { id: "sc1", type: "sticky", label: "Hiển thị phí dự kiến realtime khi nhập", x: 62, y: 418, width: 276, height: 64, fill: "amber" },
         { id: "sc2", type: "sticky", label: "Thu gọn các bước đã xong xuống cuối", x: 62, y: 498, width: 276, height: 64, fill: "blue" },
         { id: "sc3", type: "sticky", label: "Cảnh báo lỗi rõ ràng ngay dưới ô nhập", x: 62, y: 578, width: 276, height: 64, fill: "coral" },
 
-        // Frame 4: Open Questions
-        { id: "f-questions", type: "frame", label: "Open Questions", x: 396, y: 392, width: 396, height: 244, stroke: "#4b5563" },
+        { id: "f-questions", type: "frame", label: "Open Questions", x: 396, y: 392, width: 396, height: 244, stroke: "#cbd5e1" },
         { id: "q1", type: "sticky", label: "PO chốt rule ưu tiên?\n— Anh Minh", x: 418, y: 422, width: 168, height: 84, fill: "amber" },
         { id: "q2", type: "sticky", label: "Cho phép undo 1 chạm?\n— Cường", x: 602, y: 422, width: 168, height: 84, fill: "amber" },
         { id: "q3", type: "sticky", label: "User tin cậy auto-fill?\n— Research", x: 418, y: 522, width: 168, height: 84, fill: "blue" },
         { id: "q4", type: "sticky", label: "Hỗ trợ offline cache?\n— Mobile", x: 602, y: 522, width: 168, height: 84, fill: "violet" },
 
-        // Frame 5: Decisions
-        { id: "f-decisions", type: "frame", label: "Decisions", x: 828, y: 392, width: 264, height: 264, stroke: "#4b5563" },
+        { id: "f-decisions", type: "frame", label: "Decisions", x: 828, y: 392, width: 264, height: 264, stroke: "#cbd5e1" },
         { id: "d1", type: "sticky", label: "Kéo thả sắp xếp ưu tiên — Chốt, T6", x: 850, y: 418, width: 220, height: 64, fill: "green" },
         { id: "d2", type: "sticky", label: "Beta: 200 user nội bộ từ thứ 4", x: 850, y: 498, width: 220, height: 64, fill: "blue" },
         { id: "d3", type: "sticky", label: "Offline fallback ra mắt ở v1.1", x: 850, y: 578, width: 220, height: 64, fill: "green" },
@@ -349,11 +351,11 @@ export const CANVAS_TEMPLATES: Array<{
     description: "Luồng tương tác tiêu chuẩn có nhánh quyết định & API",
     data: {
       nodes: [
-        { id: "f-main", type: "frame", label: "Luồng chính", x: 40, y: 40, width: 760, height: 280, stroke: "#4b5563" },
-        { id: "n1", type: "ellipse", label: "Mở tính năng", x: 68, y: 120, width: 136, height: 56, fill: "green", stroke: "#22c55e" },
-        { id: "n2", type: "rect", label: "Nhập thông tin", description: "Validate realtime", x: 248, y: 118, width: 152, height: 60, fill: "transparent", stroke: "#e2e8f0" },
-        { id: "n3", type: "diamond", label: "Hợp lệ?", x: 444, y: 102, width: 128, height: 92, fill: "transparent", stroke: "#f59e0b" },
-        { id: "n4", type: "rect", label: "Gọi API xác nhận", x: 620, y: 80, width: 154, height: 58, fill: "violet", stroke: "#8b5cf6" },
+        { id: "f-main", type: "frame", label: "Luồng chính", x: 40, y: 40, width: 760, height: 280, stroke: "#cbd5e1" },
+        { id: "n1", type: "ellipse", label: "Mở tính năng", x: 68, y: 120, width: 136, height: 56, fill: "green", stroke: "#16a34a" },
+        { id: "n2", type: "rect", label: "Nhập thông tin", description: "Validate realtime", x: 248, y: 118, width: 152, height: 60, fill: "transparent", stroke: "#334155" },
+        { id: "n3", type: "diamond", label: "Hợp lệ?", x: 444, y: 102, width: 128, height: 92, fill: "transparent", stroke: "#d97706" },
+        { id: "n4", type: "rect", label: "Gọi API xác nhận", x: 620, y: 80, width: 154, height: 58, fill: "violet", stroke: "#7c3aed" },
         { id: "n5", type: "sticky", label: "Hiển thị lỗi inline", x: 620, y: 196, width: 154, height: 64, fill: "coral" },
       ],
       edges: [
@@ -372,9 +374,9 @@ export const CANVAS_TEMPLATES: Array<{
     description: "3 tầng: Khách hàng, Frontstage UI, Backstage / Core Bank",
     data: {
       nodes: [
-        { id: "f-cust", type: "frame", label: "Khách hàng", x: 40, y: 40, width: 560, height: 124, stroke: "#4b5563" },
-        { id: "f-front", type: "frame", label: "Frontstage UI", x: 40, y: 196, width: 560, height: 124, stroke: "#4b5563" },
-        { id: "f-back", type: "frame", label: "Backstage / Core", x: 40, y: 352, width: 560, height: 124, stroke: "#4b5563" },
+        { id: "f-cust", type: "frame", label: "Khách hàng", x: 40, y: 40, width: 560, height: 124, stroke: "#cbd5e1" },
+        { id: "f-front", type: "frame", label: "Frontstage UI", x: 40, y: 196, width: 560, height: 124, stroke: "#cbd5e1" },
+        { id: "f-back", type: "frame", label: "Backstage / Core", x: 40, y: 352, width: 560, height: 124, stroke: "#cbd5e1" },
         { id: "sb1", type: "sticky", label: "Quét QR tại quầy", x: 70, y: 68, width: 180, height: 64, fill: "amber" },
         { id: "sb2", type: "rect", label: "Màn hình xác nhận", x: 70, y: 224, width: 180, height: 64, fill: "blue" },
         { id: "sb3", type: "rect", label: "Core Banking / Napas", x: 70, y: 380, width: 180, height: 64, fill: "violet" },
@@ -395,7 +397,7 @@ export const CANVAS_TEMPLATES: Array<{
     description: "Bắt đầu nhanh với 1 Frame trắng",
     data: {
       nodes: [
-        { id: "f-1", type: "frame", label: "Frame 1", x: 80, y: 80, width: 420, height: 280, stroke: "#4b5563" },
+        { id: "f-1", type: "frame", label: "Frame 1", x: 80, y: 80, width: 420, height: 280, stroke: "#cbd5e1" },
       ],
       edges: [],
       strokes: [],
@@ -412,14 +414,14 @@ export const PERSONAL_LIBRARY_BLOCKS: Array<{
   stroke?: string
   dotColor: string
 }> = [
-  { id: "idea", label: "Idea", type: "sticky", fill: "amber", dotColor: "#eab308" },
-  { id: "note", label: "Note", type: "sticky", fill: "blue", dotColor: "#3b82f6" },
-  { id: "finding", label: "Finding", type: "sticky", fill: "coral", dotColor: "#f43f5e" },
-  { id: "question", label: "Question", type: "sticky", fill: "violet", dotColor: "#8b5cf6" },
-  { id: "decision", label: "Decision", type: "sticky", fill: "green", dotColor: "#22c55e" },
-  { id: "flow-step", label: "Flow Step", type: "rect", fill: "transparent", stroke: "#e2e8f0", dotColor: "#e2e8f0" },
-  { id: "branch", label: "Branch ?", type: "diamond", fill: "transparent", stroke: "#f59e0b", dotColor: "#f59e0b" },
-  { id: "frame", label: "Frame", type: "frame", fill: "transparent", stroke: "#4b5563", dotColor: "#64748b" },
+  { id: "idea", label: "Ý tưởng", type: "sticky", fill: "amber", dotColor: "#f59e0b" },
+  { id: "note", label: "Ghi chú", type: "sticky", fill: "blue", dotColor: "#3b82f6" },
+  { id: "finding", label: "Vấn đề", type: "sticky", fill: "coral", dotColor: "#f43f5e" },
+  { id: "question", label: "Câu hỏi", type: "sticky", fill: "violet", dotColor: "#8b5cf6" },
+  { id: "decision", label: "Quyết định", type: "sticky", fill: "green", dotColor: "#22c55e" },
+  { id: "flow-step", label: "Bước xử lý", type: "rect", fill: "transparent", stroke: "#334155", dotColor: "#334155" },
+  { id: "branch", label: "Điều kiện ?", type: "diamond", fill: "transparent", stroke: "#d97706", dotColor: "#d97706" },
+  { id: "frame", label: "Frame nhóm", type: "frame", fill: "transparent", stroke: "#cbd5e1", dotColor: "#94a3b8" },
 ]
 
 function escapeXml(str: string): string {
@@ -471,20 +473,20 @@ export function buildCanvasSvg(
   const width = Math.max(400, Math.ceil(maxX - minX + pad * 2))
   const height = Math.max(260, Math.ceil(maxY - minY + pad * 2))
 
-  const isLight = options.background === "light"
+  const isDark = options.background === "dark"
   const bgFill =
     options.background === "transparent"
       ? "none"
-      : isLight
-        ? "#ffffff"
-        : "#111214"
+      : isDark
+        ? "#111214"
+        : "#f8fafc"
 
   const parts: string[] = []
   parts.push(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${vbX} ${vbY} ${width} ${height}">`,
   )
   parts.push(
-    `<defs><marker id="mesh-arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1,1 L9,5 L1,9" fill="none" stroke="${isLight ? "#334155" : "#cbd5e1"}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>`,
+    `<defs><marker id="mesh-arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1,1 L9,5 L1,9" fill="none" stroke="${isDark ? "#cbd5e1" : "#475569"}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>`,
   )
   if (bgFill !== "none") {
     parts.push(`<rect x="${vbX}" y="${vbY}" width="${width}" height="${height}" fill="${bgFill}"/>`)
@@ -506,30 +508,24 @@ export function buildCanvasSvg(
         : v.strokeStyle === "dotted"
           ? ` stroke-dasharray="2 4"`
           : ""
-    const strokeCol =
-      v.stroke === "transparent"
-        ? "none"
-        : isLight && v.stroke === "#e2e8f0"
-          ? "#334155"
-          : v.stroke
-    const textColor =
-      isLight && v.fill === "transparent" ? "#0f172a" : preset.text
+    const strokeCol = v.stroke === "transparent" ? preset.border : v.stroke
+    const textColor = isDark && v.fill === "transparent" ? "#f1f5f9" : preset.text
 
     if (v.shapeKind === "frame") {
       parts.push(
-        `<g${opacityAttr}><text x="${node.x + 2}" y="${node.y - 8}" fill="${isLight ? "#64748b" : "#94a3b8"}" font-family="Inter,system-ui,sans-serif" font-size="12" font-weight="500">${escapeXml(node.label)}</text><rect x="${node.x}" y="${node.y}" width="${v.width}" height="${v.height}" rx="12" fill="none" stroke="${strokeCol}" stroke-width="1.25"${dashAttr}/></g>`,
+        `<g${opacityAttr}><text x="${node.x + 4}" y="${node.y - 8}" fill="${isDark ? "#94a3b8" : "#64748b"}" font-family="Inter,system-ui,sans-serif" font-size="12" font-weight="600">${escapeXml(node.label)}</text><rect x="${node.x}" y="${node.y}" width="${v.width}" height="${v.height}" rx="14" fill="${isDark ? "none" : "rgba(255,255,255,0.55)"}" stroke="${strokeCol}" stroke-width="1.25"${dashAttr}/></g>`,
       )
       return
     }
 
     if (v.shapeKind === "text") {
       parts.push(
-        `<text x="${node.x + 4}" y="${node.y + 20}" fill="${textColor}" font-family="Inter,system-ui,sans-serif" font-size="13"${opacityAttr}>${escapeXml(node.label)}</text>`,
+        `<text x="${node.x + 4}" y="${node.y + 20}" fill="${isDark ? "#cbd5e1" : "#475569"}" font-family="Inter,system-ui,sans-serif" font-size="13"${opacityAttr}>${escapeXml(node.label)}</text>`,
       )
       return
     }
 
-    const fillVal = preset.bg === "transparent" ? "none" : preset.bg
+    const fillVal = isDark && v.fill === "transparent" ? "#181a1f" : preset.bg
     if (v.shapeKind === "diamond") {
       const cx = node.x + v.width / 2
       const cy = node.y + v.height / 2
@@ -562,7 +558,7 @@ export function buildCanvasSvg(
     const tgt = nodes.find((n) => n.id === edge.target)
     if (!src || !tgt) return
     const geom = computeEdgeGeometry(src, tgt, edge.style || "elbow")
-    const strokeCol = edge.stroke || (isLight ? "#334155" : "#cbd5e1")
+    const strokeCol = edge.stroke || (isDark ? "#cbd5e1" : "#475569")
     const dashAttr =
       edge.strokeStyle === "dashed"
         ? ` stroke-dasharray="6 4"`
@@ -575,10 +571,10 @@ export function buildCanvasSvg(
     if (edge.label) {
       const pillW = Math.max(30, edge.label.length * 7.5 + 14)
       parts.push(
-        `<rect x="${geom.midX - pillW / 2}" y="${geom.midY - 10}" width="${pillW}" height="20" rx="6" fill="${isLight ? "#f8fafc" : "#181a1f"}" stroke="${isLight ? "#cbd5e1" : "#334155"}" stroke-width="1"/>`,
+        `<rect x="${geom.midX - pillW / 2}" y="${geom.midY - 10}" width="${pillW}" height="20" rx="6" fill="${isDark ? "#181a1f" : "#ffffff"}" stroke="${isDark ? "#334155" : "#cbd5e1"}" stroke-width="1"/>`,
       )
       parts.push(
-        `<text x="${geom.midX}" y="${geom.midY + 4}" text-anchor="middle" fill="${isLight ? "#0f172a" : "#e2e8f0"}" font-family="Inter,system-ui,sans-serif" font-size="11" font-weight="500">${escapeXml(edge.label)}</text>`,
+        `<text x="${geom.midX}" y="${geom.midY + 4}" text-anchor="middle" fill="${isDark ? "#e2e8f0" : "#0f172a"}" font-family="Inter,system-ui,sans-serif" font-size="11" font-weight="500">${escapeXml(edge.label)}</text>`,
       )
     }
   })
