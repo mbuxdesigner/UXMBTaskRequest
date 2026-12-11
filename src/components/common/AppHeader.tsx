@@ -526,9 +526,6 @@ export default function AppHeader({
     }
 
     // 5. Nén & Tối ưu ảnh (Chỉ hiển thị nếu được phân quyền 'compressor')
-    if (visibility.knowledge ?? true) {
-      items.push({ id: "knowledge", title: "Knowledge", subtitle: "Tài liệu, Flow & Báo cáo", icon: BookOpen })
-    }
     if (visibility.compressor) {
       list.push({
         kind: "action",

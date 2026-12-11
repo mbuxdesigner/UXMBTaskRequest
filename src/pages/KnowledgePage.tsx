@@ -503,7 +503,7 @@ export default function KnowledgePage() {
   return (
     <div className="mx-auto w-full max-w-7xl space-y-5">
       <PageHeader
-        breadcrumbs={[{ label: "Resources" }, { label: "Knowledge" }]}
+        breadcrumb={{ parent: "Resources", current: "Knowledge" }}
         title="Knowledge Hub"
         subtitle="Kho tài liệu quy chuẩn, Canvas kéo-thả flow và Dashboard báo cáo của đội ngũ UX"
         actions={

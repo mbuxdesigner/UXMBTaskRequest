@@ -87,15 +87,16 @@ export function KnowledgeDocEditor({
     setUploadingImg(true)
     try {
       const res = await uploadFileToDrive(file, "UX_Knowledge_Hub")
-      if (res?.success && res.url) {
+      const uploadedUrl = res?.fileUrl || res?.thumbnailUrl || res?.downloadUrl
+      if (res?.success && uploadedUrl) {
         if (isCover) {
-          setCoverUrl(res.url)
+          setCoverUrl(uploadedUrl)
         } else {
-          insertSnippet(`\n![${file.name}](${res.url})\n`)
+          insertSnippet(`\n![${file.name}](${uploadedUrl})\n`)
         }
         toast.success("Đã tải ảnh lên Drive", file.name)
       } else {
-        toast.error("Không thể tải ảnh", res?.message || "Vui lòng thử lại.")
+        toast.error("Không thể tải ảnh", res?.error || "Vui lòng thử lại.")
       }
     } catch {
       toast.error("Lỗi tải ảnh lên Drive")
