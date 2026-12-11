@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react"
+import React, { useMemo, useRef, useState } from "react"
 import {
   ArrowLeft,
   Bot,
@@ -10,7 +10,7 @@ import {
   Pin,
   Save,
   Send,
-  Shield,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   X,
@@ -37,6 +37,51 @@ interface KnowledgeDocEditorProps {
   onSave: (updated: KnowledgeItem) => Promise<void>
 }
 
+function SettingSwitch({
+  checked,
+  onChange,
+  icon,
+  label,
+  hint,
+}: {
+  checked: boolean
+  onChange: (next: boolean) => void
+  icon: React.ReactNode
+  label: string
+  hint?: string
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onChange(!checked)}
+      className="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/60 px-3 py-2.5 text-left hover:bg-slate-100/70 transition-colors cursor-pointer"
+    >
+      <div className="flex items-start gap-2.5 min-w-0">
+        <span className="mt-0.5 shrink-0">{icon}</span>
+        <div className="min-w-0">
+          <p className="text-xs font-semibold text-slate-800">{label}</p>
+          {hint && <p className="text-[11px] text-slate-500 leading-snug">{hint}</p>}
+        </div>
+      </div>
+      <span
+        aria-checked={checked}
+        role="switch"
+        className={cn(
+          "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors",
+          checked ? "bg-slate-900" : "bg-slate-300",
+        )}
+      >
+        <span
+          className={cn(
+            "inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform",
+            checked ? "translate-x-4.5" : "translate-x-1",
+          )}
+        />
+      </span>
+    </button>
+  )
+}
+
 export function KnowledgeDocEditor({
   initialItem,
   onCancel,
@@ -54,12 +99,20 @@ export function KnowledgeDocEditor({
   const [aiEnabled, setAiEnabled] = useState<boolean>(initialItem.aiEnabled)
   const [commentsLocked, setCommentsLocked] = useState<boolean>(Boolean(initialItem.commentsLocked))
   const [pinned, setPinned] = useState<boolean>(Boolean(initialItem.pinned))
-  const [visibilityOpen, setVisibilityOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(true)
   const [mode, setMode] = useState<"notion" | "markdown" | "preview">("notion")
   const [saving, setSaving] = useState(false)
   const [uploadingCover, setUploadingCover] = useState(false)
 
   const coverInputRef = useRef<HTMLInputElement>(null)
+
+  const wordCount = useMemo(() => {
+    const clean = content
+      .replace(/```[\s\S]*?```/g, " ")
+      .replace(/[#*_`>\-|[\]()]/g, " ")
+      .trim()
+    return clean ? clean.split(/\s+/).filter(Boolean).length : 0
+  }, [content])
 
   const uploadDriveImage = async (file: File): Promise<string | null> => {
     try {
@@ -122,16 +175,9 @@ export function KnowledgeDocEditor({
     }
   }
 
-  const visibilityLabel =
-    visibility === "all"
-      ? "Công khai tất cả"
-      : visibility === "internal"
-        ? "Nội bộ UX"
-        : `Chỉ định (${allowedRoles.length})`
-
   return (
-    <div className="mx-auto max-w-4xl space-y-4 pb-10">
-      {/* Sticky Top Action Bar */}
+    <div className="w-full space-y-4 pb-10">
+      {/* Full-width Sticky Top Action Bar */}
       <div className="sticky top-2 z-30 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/95 px-4 py-2.5 shadow-sm backdrop-blur-md">
         <div className="flex items-center gap-2.5">
           <Button
@@ -147,13 +193,16 @@ export function KnowledgeDocEditor({
           <Badge variant={initialItem.status === "published" ? "success" : "warning"} size="xs">
             {initialItem.status === "published" ? "Đã đăng" : "Bản nháp"}
           </Badge>
+          <span className="hidden sm:inline text-xs text-slate-400 tabular-nums">
+            · {wordCount} từ
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="bg-slate-100 p-0.5 rounded-lg flex items-center gap-0.5">
             {(
               [
-                { id: "notion", label: "Notion", icon: Sparkles },
+                { id: "notion", label: "Soạn thảo", icon: Sparkles },
                 { id: "markdown", label: "Markdown", icon: Code },
                 { id: "preview", label: "Xem trước", icon: Eye },
               ] as const
@@ -182,6 +231,20 @@ export function KnowledgeDocEditor({
             type="button"
             variant="outline"
             size="sm"
+            onClick={() => setSettingsOpen((v) => !v)}
+            className={cn(
+              "h-8 gap-1.5 text-xs cursor-pointer",
+              settingsOpen && "border-slate-900 bg-slate-900 text-white hover:bg-slate-800 hover:text-white",
+            )}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Cài đặt</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
             disabled={saving}
             onClick={() => handleSubmit("draft")}
             className="h-8 gap-1.5 text-xs cursor-pointer"
@@ -202,168 +265,253 @@ export function KnowledgeDocEditor({
         </div>
       </div>
 
-      {/* Notion-style Document Surface */}
-      <div className="rounded-2xl border border-slate-200/80 bg-white shadow-2xs overflow-visible">
-        <input
-          ref={coverInputRef}
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={(e) => {
-            const f = e.target.files?.[0]
-            if (f) void handleCoverUpload(f)
-            e.target.value = ""
-          }}
-        />
+      {/* Hidden Cover File Input */}
+      <input
+        ref={coverInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          if (f) void handleCoverUpload(f)
+          e.target.value = ""
+        }}
+      />
 
-        {/* Cover Image Banner */}
-        {coverUrl ? (
-          <div className="group relative h-44 sm:h-56 w-full overflow-hidden rounded-t-2xl border-b border-slate-100 bg-slate-100">
-            <img
-              src={coverUrl}
-              alt={title || "Cover"}
-              className="size-full object-cover"
-            />
-            <div className="absolute top-3 right-3 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
-              <button
-                type="button"
-                disabled={uploadingCover}
-                onClick={() => coverInputRef.current?.click()}
-                className="inline-flex items-center gap-1 rounded-lg bg-black/65 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-md hover:bg-black/80 cursor-pointer"
-              >
-                {uploadingCover ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <ImagePlus className="h-3.5 w-3.5" />
-                )}
-                <span>Đổi ảnh bìa</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCoverUrl("")}
-                className="inline-flex items-center gap-1 rounded-lg bg-black/65 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-md hover:bg-rose-600 cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>Xóa</span>
-              </button>
-            </div>
-          </div>
-        ) : null}
-
-        {/* Page Header Area */}
-        <div className="px-6 sm:px-14 pt-7 pb-4 space-y-4">
-          {!coverUrl && (
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-              <button
-                type="button"
-                disabled={uploadingCover}
-                onClick={() => coverInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 hover:bg-slate-100 hover:text-slate-700 transition-colors cursor-pointer"
-              >
-                {uploadingCover ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <ImagePlus className="h-3.5 w-3.5" />
-                )}
-                <span>Thêm ảnh bìa</span>
-              </button>
+      {/* 2-Column Editorial Studio */}
+      <div className="flex flex-col xl:flex-row items-start gap-5">
+        {/* LEFT: Clean Document Sheet */}
+        <div className="flex-1 min-w-0 w-full rounded-2xl border border-slate-200/80 bg-white shadow-2xs overflow-visible min-h-[calc(100vh-148px)]">
+          {coverUrl && (
+            <div className="group relative h-44 sm:h-56 w-full overflow-hidden rounded-t-2xl border-b border-slate-100 bg-slate-100">
+              <img
+                src={coverUrl}
+                alt={title || "Cover"}
+                className="size-full object-cover"
+              />
+              <div className="absolute top-3 right-3 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                <button
+                  type="button"
+                  disabled={uploadingCover}
+                  onClick={() => coverInputRef.current?.click()}
+                  className="inline-flex items-center gap-1 rounded-lg bg-black/65 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-md hover:bg-black/80 cursor-pointer"
+                >
+                  {uploadingCover ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <ImagePlus className="h-3.5 w-3.5" />
+                  )}
+                  <span>Đổi ảnh bìa</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCoverUrl("")}
+                  className="inline-flex items-center gap-1 rounded-lg bg-black/65 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-md hover:bg-rose-600 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Xóa</span>
+                </button>
+              </div>
             </div>
           )}
 
-          {/* Giant Borderless Notion Title */}
-          <input
-            type="text"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Tiêu đề tài liệu..."
-            className="w-full text-2xl sm:text-4xl font-bold text-slate-950 placeholder:text-slate-300 tracking-tight focus:outline-none bg-transparent"
-          />
-
-          {/* Summary Lead */}
-          <textarea
-            value={summary}
-            onChange={(e) => setSummary(e.target.value)}
-            rows={2}
-            placeholder="Mô tả ngắn gọn nội dung tài liệu (hiển thị trên thẻ Card & đầu bài viết)..."
-            className="w-full resize-none bg-transparent text-sm sm:text-base text-slate-600 placeholder:text-slate-300 leading-relaxed focus:outline-none"
-          />
-
-          {/* Compact Notion Properties Row */}
-          <div className="flex flex-wrap items-center gap-2 pt-2 pb-3 border-y border-slate-100 text-xs">
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="h-7 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 text-xs font-medium text-slate-700 focus:outline-none hover:bg-slate-100 cursor-pointer"
-            >
-              {KNOWLEDGE_CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-
-            <button
-              type="button"
-              onClick={() => setVisibilityOpen((v) => !v)}
-              className={cn(
-                "inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium cursor-pointer transition-colors",
-                visibilityOpen
-                  ? "border-slate-900 bg-slate-900 text-white"
-                  : "border-slate-200 bg-slate-50/70 text-slate-700 hover:bg-slate-100",
-              )}
-            >
-              <Shield className="h-3.5 w-3.5" />
-              <span>{visibilityLabel}</span>
-            </button>
-
-            <label className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={!commentsLocked}
-                onChange={(e) => setCommentsLocked(!e.target.checked)}
-                className="accent-slate-900 rounded"
-              />
-              <MessageSquare className="h-3.5 w-3.5 text-slate-500" />
-              <span>Cho phép bình luận</span>
-            </label>
-
-            <label className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={pinned}
-                onChange={(e) => setPinned(e.target.checked)}
-                className="accent-amber-500 rounded"
-              />
-              <Pin className="h-3.5 w-3.5 text-amber-500" />
-              <span>Ghim lên đầu</span>
-            </label>
-
-            <label className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={aiEnabled}
-                onChange={(e) => setAiEnabled(e.target.checked)}
-                className="accent-violet-600 rounded"
-              />
-              <Bot className="h-3.5 w-3.5 text-violet-600" />
-              <span>Đồng bộ AI Chats</span>
-            </label>
-          </div>
-
-          {visibilityOpen && (
-            <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3.5 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-800">
-                  Phân quyền xem bài viết
-                </span>
+          <div className="mx-auto w-full max-w-[760px] px-6 sm:px-14 py-8 sm:py-10">
+            {!coverUrl && (
+              <div className="mb-3">
                 <button
                   type="button"
-                  onClick={() => setVisibilityOpen(false)}
-                  className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                  disabled={uploadingCover}
+                  onClick={() => coverInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors cursor-pointer"
                 >
-                  <X className="h-4 w-4" />
+                  {uploadingCover ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <ImagePlus className="h-3.5 w-3.5" />
+                  )}
+                  <span>Thêm ảnh bìa</span>
                 </button>
               </div>
+            )}
+
+            {/* Giant Borderless Notion Title */}
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Tiêu đề tài liệu..."
+              className="w-full text-3xl sm:text-4xl font-bold text-slate-950 placeholder:text-slate-300 tracking-tight focus:outline-none bg-transparent"
+            />
+
+            {/* Summary Lead */}
+            <textarea
+              value={summary}
+              onChange={(e) => setSummary(e.target.value)}
+              rows={2}
+              placeholder="Mô tả ngắn gọn nội dung tài liệu (hiển thị trên thẻ Card & đầu bài viết)..."
+              className="mt-3 w-full resize-none bg-transparent text-sm sm:text-base text-slate-500 placeholder:text-slate-300 leading-relaxed focus:outline-none"
+            />
+
+            <div className="my-5 border-t border-slate-100" />
+
+            {/* Main Editor Area */}
+            {mode === "notion" && (
+              <NotionBlockEditor
+                value={content}
+                onChange={setContent}
+                onUploadImage={uploadDriveImage}
+              />
+            )}
+
+            {mode === "markdown" && (
+              <textarea
+                value={content}
+                onChange={(e) => setContent(e.target.value)}
+                placeholder="# Tiêu đề mục&#10;&#10;Viết nội dung Markdown tại đây..."
+                className="w-full min-h-[480px] rounded-xl border border-slate-200 bg-slate-50/40 p-5 font-mono text-xs sm:text-[13px] text-slate-800 leading-relaxed focus:bg-white focus:border-slate-400 focus:outline-none resize-y"
+              />
+            )}
+
+            {mode === "preview" && (
+              <div className="pt-2">
+                {content.trim() ? (
+                  <KnowledgeDocRenderer markdown={content} variant="editorial" />
+                ) : (
+                  <p className="text-sm text-slate-400 italic">
+                    Chưa có nội dung để xem trước...
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* RIGHT: Docked Settings Panel */}
+        {settingsOpen && (
+          <aside className="w-full xl:w-80 shrink-0 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs space-y-5 xl:sticky xl:top-16">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                Cài đặt bài viết
+              </span>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Category */}
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-slate-700">Danh mục</label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs font-medium text-slate-800 focus:bg-white focus:border-slate-400 focus:outline-none cursor-pointer"
+              >
+                {KNOWLEDGE_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Cover URL */}
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-slate-700">Ảnh bìa</label>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={coverUrl}
+                  onChange={(e) => setCoverUrl(e.target.value)}
+                  placeholder="Dán link ảnh hoặc tải lên..."
+                  className="h-8 flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 text-xs text-slate-700 focus:bg-white focus:border-slate-400 focus:outline-none"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={uploadingCover}
+                  onClick={() => coverInputRef.current?.click()}
+                  className="h-8 px-2.5 shrink-0 cursor-pointer"
+                >
+                  {uploadingCover ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <ImagePlus className="h-3.5 w-3.5" />
+                  )}
+                </Button>
+              </div>
+            </div>
+
+            {/* Tags */}
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-slate-700">Tags</label>
+              {tags.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700"
+                    >
+                      <span>#{tag}</span>
+                      <button
+                        type="button"
+                        onClick={() => setTags(tags.filter((t) => t !== tag))}
+                        className="text-slate-400 hover:text-slate-800 cursor-pointer"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              <input
+                type="text"
+                value={tagInput}
+                onChange={(e) => setTagInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault()
+                    handleAddTag()
+                  }
+                }}
+                placeholder="+ Thêm tag rồi nhấn Enter"
+                className="h-8 w-full rounded-xl border border-dashed border-slate-300 bg-slate-50/40 px-2.5 text-xs text-slate-700 placeholder:text-slate-400 focus:bg-white focus:border-slate-500 focus:outline-none"
+              />
+            </div>
+
+            {/* Toggles */}
+            <div className="space-y-2 border-t border-slate-100 pt-4">
+              <span className="block text-xs font-semibold text-slate-700">Tùy chọn</span>
+              <SettingSwitch
+                checked={!commentsLocked}
+                onChange={(next) => setCommentsLocked(!next)}
+                icon={<MessageSquare className="h-4 w-4 text-slate-500" />}
+                label="Cho phép bình luận"
+                hint="Tắt để ẩn mục bình luận ở cuối bài"
+              />
+              <SettingSwitch
+                checked={pinned}
+                onChange={setPinned}
+                icon={<Pin className="h-4 w-4 text-amber-500" />}
+                label="Ghim lên đầu trang"
+                hint="Hiển thị trong mục Bài viết đã ghim"
+              />
+              <SettingSwitch
+                checked={aiEnabled}
+                onChange={setAiEnabled}
+                icon={<Bot className="h-4 w-4 text-violet-600" />}
+                label="Đồng bộ AI Chats"
+                hint="Cho phép AI tham khảo khi đã xuất bản"
+              />
+            </div>
+
+            {/* Visibility */}
+            <div className="space-y-2 border-t border-slate-100 pt-4">
+              <span className="block text-xs font-semibold text-slate-700">Phân quyền xem</span>
               <KnowledgeVisibilityControl
                 visibility={visibility}
                 allowedRoles={allowedRoles}
@@ -373,72 +521,8 @@ export function KnowledgeDocEditor({
                 }}
               />
             </div>
-          )}
-
-          {/* Tags */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {tags.map((tag) => (
-              <span
-                key={tag}
-                className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700"
-              >
-                <span>#{tag}</span>
-                <button
-                  type="button"
-                  onClick={() => setTags(tags.filter((t) => t !== tag))}
-                  className="text-slate-400 hover:text-slate-800 cursor-pointer"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </span>
-            ))}
-            <input
-              type="text"
-              value={tagInput}
-              onChange={(e) => setTagInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault()
-                  handleAddTag()
-                }
-              }}
-              placeholder="+ Thêm tag (Enter)"
-              className="h-6 w-32 rounded-md border border-dashed border-slate-300 px-2 text-xs text-slate-700 placeholder:text-slate-400 focus:border-slate-500 focus:outline-none"
-            />
-          </div>
-        </div>
-
-        {/* Main Editor Area */}
-        <div className="px-6 sm:px-14 pb-12 pt-2">
-          {mode === "notion" && (
-            <NotionBlockEditor
-              value={content}
-              onChange={setContent}
-              onUploadImage={uploadDriveImage}
-            />
-          )}
-
-          {mode === "markdown" && (
-            <textarea
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-              placeholder="# Tiêu đề mục&#10;&#10;Viết nội dung Markdown tại đây..."
-              className="w-full min-h-[480px] rounded-xl border border-slate-200 bg-slate-50/40 p-5 font-mono text-xs sm:text-[13px] text-slate-800 leading-relaxed focus:bg-white focus:border-slate-400 focus:outline-none resize-y"
-            />
-          )}
-
-          {mode === "preview" && (
-            <div className="pt-2">
-              {content.trim() ? (
-                <KnowledgeDocRenderer markdown={content} variant="editorial" />
-              ) : (
-                <p className="text-sm text-slate-400 italic">
-                  Chưa có nội dung để xem trước...
-                </p>
-              )}
-            </div>
-          )}
-        </div>
+          </aside>
+        )}
       </div>
     </div>
   )

@@ -576,8 +576,108 @@ export function NotionBlockEditor({
 
   let runningNumber = 0
 
+  const quickInsertBlock = (cmd: SlashCommandDef) => {
+    const targetId = focusedBlockId || blocks[blocks.length - 1]?.id
+    const targetIdx = blocks.findIndex((b) => b.id === targetId)
+    const targetBlk = targetIdx >= 0 ? blocks[targetIdx] : null
+    const created = createBlock(cmd.type, {
+      language: cmd.presetLanguage ?? (cmd.type === "code" ? "ts" : undefined),
+      calloutKind: cmd.presetCalloutKind ?? (cmd.type === "callout" ? "NOTE" : undefined),
+      text: cmd.presetText ?? "",
+    })
+
+    let focusId = created.id
+    if (targetBlk && targetBlk.type === "paragraph" && !targetBlk.text.trim()) {
+      focusId = targetBlk.id
+      commitBlocks((prev) =>
+        prev.map((b) => (b.id === targetBlk.id ? { ...created, id: targetBlk.id } : b)),
+      )
+    } else {
+      commitBlocks((prev) => {
+        const copy = [...prev]
+        const insertAt = targetIdx >= 0 ? targetIdx + 1 : copy.length
+        copy.splice(insertAt, 0, created)
+        if (cmd.type === "divider") {
+          const trailing = createBlock("paragraph")
+          copy.splice(insertAt + 1, 0, trailing)
+          focusId = trailing.id
+        }
+        return copy
+      })
+    }
+    if (cmd.type !== "image" && cmd.type !== "table") {
+      focusBlock(focusId, "end")
+    }
+  }
+
+  const QUICK_RIBBON_IDS = [
+    "h1",
+    "h2",
+    "h3",
+    "bullet",
+    "numbered",
+    "todo",
+    "callout",
+    "quote",
+    "table",
+    "image",
+    "code",
+    "mermaid",
+    "divider",
+  ]
+
   return (
-    <div ref={editorContainerRef} className="relative space-y-1">
+    <div ref={editorContainerRef} className="relative space-y-1.5">
+      {/* Quick-Insert Block Ribbon */}
+      <div className="flex flex-wrap items-center gap-1 pb-3 mb-3 border-b border-slate-100">
+        {QUICK_RIBBON_IDS.map((id) => {
+          const cmd = SLASH_COMMANDS.find((c) => c.id === id)
+          if (!cmd) return null
+          const Icon = SLASH_ICON_MAP[id] || FileText
+          const shortLabel =
+            id === "h1"
+              ? "H1"
+              : id === "h2"
+                ? "H2"
+                : id === "h3"
+                  ? "H3"
+                  : id === "bullet"
+                    ? "Danh sách"
+                    : id === "numbered"
+                      ? "Đánh số"
+                      : id === "todo"
+                        ? "Checklist"
+                        : id === "callout"
+                          ? "Callout"
+                          : id === "quote"
+                            ? "Trích dẫn"
+                            : id === "table"
+                              ? "Bảng"
+                              : id === "image"
+                                ? "Ảnh"
+                                : id === "code"
+                                  ? "Code"
+                                  : id === "mermaid"
+                                    ? "Mermaid"
+                                    : "Kẻ ngang"
+          return (
+            <button
+              key={id}
+              type="button"
+              title={cmd.description}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                quickInsertBlock(cmd)
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200/80 bg-slate-50/70 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-950 transition-colors cursor-pointer"
+            >
+              <Icon className="h-3 w-3 text-slate-500" />
+              <span>{shortLabel}</span>
+            </button>
+          )
+        })}
+      </div>
+
       {blocks.map((block, index) => {
         if (block.type === "numbered") {
           runningNumber = blocks[index - 1]?.type === "numbered" ? runningNumber + 1 : 1
@@ -588,6 +688,7 @@ export function NotionBlockEditor({
         const isSlashOpen = slashMenu?.blockId === block.id
         const isActionOpen = actionMenuBlockId === block.id
         const isSelectionOpen = selectionBar?.blockId === block.id
+        const isFocused = focusedBlockId === block.id
 
         return (
           <div
@@ -607,13 +708,20 @@ export function NotionBlockEditor({
               setDropTargetBlockId(null)
             }}
             className={cn(
-              "group relative flex items-start gap-1 rounded-lg py-0.5 transition-colors",
+              "group relative flex items-start rounded-lg py-0.5 transition-colors",
               dropTargetBlockId === block.id && "border-t-2 border-blue-500",
-              focusedBlockId === block.id && "bg-slate-50/40",
+              isFocused && "bg-slate-50/60",
             )}
           >
-            {/* Left Notion Gutter (+ and Drag Handle) */}
-            <div className="flex w-11 shrink-0 items-center justify-end gap-0.5 pt-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+            {/* Left Notion Gutter (+ and Drag Handle) in margin on sm+ so text aligns flush with page title */}
+            <div
+              className={cn(
+                "flex shrink-0 items-center gap-0.5 pt-1 transition-opacity sm:absolute sm:-left-11 sm:top-0.5",
+                isFocused
+                  ? "opacity-100"
+                  : "opacity-0 group-hover:opacity-100 focus-within:opacity-100",
+              )}
+            >
               <button
                 type="button"
                 data-notion-menu
@@ -648,7 +756,7 @@ export function NotionBlockEditor({
             {isActionOpen && (
               <div
                 data-notion-menu
-                className="absolute top-8 left-0 z-40 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl text-xs"
+                className="absolute top-8 -left-10 z-40 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl text-xs"
               >
                 <button
                   type="button"
@@ -708,7 +816,7 @@ export function NotionBlockEditor({
             )}
 
             {/* Main Block Content */}
-            <div className="relative flex-1 min-w-0 pr-2">
+            <div className="relative flex-1 min-w-0">
               {/* Floating Format Bubble Bar when text is selected */}
               {isSelectionOpen && (
                 <div className="absolute -top-9 left-0 z-40 inline-flex items-center gap-0.5 rounded-lg bg-slate-900 px-1.5 py-1 text-white shadow-lg">
@@ -1159,10 +1267,10 @@ export function NotionBlockEditor({
                     className={cn(
                       "leading-relaxed",
                       block.type === "h1" &&
-                        "text-2xl sm:text-3xl font-bold text-slate-950 tracking-tight pt-1",
+                        "mt-3 mb-0.5 text-2xl sm:text-3xl font-bold text-slate-950 tracking-tight",
                       block.type === "h2" &&
-                        "text-xl sm:text-2xl font-semibold text-slate-900 tracking-tight pt-1",
-                      block.type === "h3" && "text-lg font-semibold text-slate-900 pt-0.5",
+                        "mt-2.5 mb-0.5 text-xl sm:text-2xl font-semibold text-slate-900 tracking-tight",
+                      block.type === "h3" && "mt-2 text-lg font-semibold text-slate-900",
                       block.type === "paragraph" && "text-base text-slate-700 leading-7",
                       (block.type === "bullet" || block.type === "numbered") &&
                         "text-base text-slate-700 leading-7",
@@ -1234,9 +1342,9 @@ export function NotionBlockEditor({
             focusBlock(appended.id, "start")
           }
         }}
-        className="min-h-[96px] cursor-text pt-3 pl-12 text-xs text-slate-300 hover:text-slate-400 transition-colors"
+        className="min-h-[120px] cursor-text pt-4 text-xs text-slate-400 hover:text-slate-500 transition-colors"
       >
-        Nhấn vào đây hoặc gõ <kbd className="rounded border border-slate-200 px-1 text-[10px]">/</kbd> để thêm khối mới...
+        Nhấp vào đây hoặc gõ <kbd className="rounded border border-slate-200 px-1 text-[10px]">/</kbd> để thêm khối mới...
       </div>
     </div>
   )

@@ -280,7 +280,7 @@ export default function KnowledgePage() {
       createdAt: nowIso,
       updatedAt: nowIso,
       commentCount: 0,
-      content: type === "doc" ? "# Tiêu đề tài liệu\n\n## 1. Bối cảnh\n\n## 2. Giải pháp đề xuất\n" : undefined,
+      content: type === "doc" ? "" : undefined,
       comments: [],
     }
     setActiveItem(newItem)
