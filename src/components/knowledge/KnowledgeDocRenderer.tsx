@@ -1,6 +1,13 @@
 import React, { useEffect, useId, useState } from "react"
 import mermaid from "mermaid"
 import { Check, Copy } from "lucide-react"
+import {
+  BLOCK_BG_COLORS,
+  BLOCK_TEXT_COLORS,
+  parseBlockStyleComment,
+  type BlockBgColor,
+  type BlockTextColor,
+} from "./notionBlocks"
 import { cn } from "@/lib/utils"
 
 export interface TocHeading {
@@ -173,10 +180,38 @@ export function KnowledgeDocRenderer({
   const lines = String(markdown || "").split(/\r?\n/)
   const blocks: React.ReactNode[] = []
   const usedIds = new Map<string, number>()
+  let pendingStyle: { textColor?: BlockTextColor; bgColor?: BlockBgColor } | null = null
+
+  const pushNode = (node: React.ReactNode, keyPrefix: string) => {
+    if (!pendingStyle) {
+      blocks.push(node)
+      return
+    }
+    const textCls =
+      pendingStyle.textColor && pendingStyle.textColor !== "default"
+        ? BLOCK_TEXT_COLORS[pendingStyle.textColor]?.textClass
+        : ""
+    const bgCls =
+      pendingStyle.bgColor && pendingStyle.bgColor !== "default"
+        ? `${BLOCK_BG_COLORS[pendingStyle.bgColor]?.bgClass || ""} rounded-xl px-3.5 py-2 my-2`
+        : ""
+    pendingStyle = null
+    blocks.push(
+      <div key={`${keyPrefix}-styled-${blocks.length}`} className={cn(textCls, bgCls)}>
+        {node}
+      </div>,
+    )
+  }
 
   let i = 0
   while (i < lines.length) {
     const line = lines[i]
+    const styleMatch = line.trim().match(/^<!--\s*kb-style:([^>]+?)\s*-->$/)
+    if (styleMatch) {
+      pendingStyle = parseBlockStyleComment(styleMatch[1])
+      i += 1
+      continue
+    }
 
     if (line.trim().startsWith("```")) {
       const lang = line.trim().slice(3).trim()
@@ -207,46 +242,52 @@ export function KnowledgeDocRenderer({
       usedIds.set(base, count + 1)
       const id = count === 0 ? base : `${base}-${count}`
       if (level === 1) {
-        blocks.push(
+        pushNode(
           <h1
             key={`h-${i}`}
             id={id}
-            className={
+            className={cn(
               isEditorial
                 ? "scroll-mt-8 mt-6 mb-3 text-2xl sm:text-3xl font-semibold tracking-tight text-slate-950"
-                : "scroll-mt-20 mt-6 mb-3 text-xl sm:text-2xl font-bold text-slate-950 tracking-tight"
-            }
+                : "scroll-mt-20 mt-6 mb-3 text-xl sm:text-2xl font-bold text-slate-950 tracking-tight",
+              pendingStyle?.textColor && pendingStyle.textColor !== "default" && "text-inherit",
+            )}
           >
             {renderInline(rawText)}
           </h1>,
+          `h1-${i}`,
         )
       } else if (level === 2) {
-        blocks.push(
+        pushNode(
           <h2
             key={`h-${i}`}
             id={id}
-            className={
+            className={cn(
               isEditorial
                 ? "scroll-mt-8 mt-8 mb-3 text-2xl leading-snug font-semibold tracking-tight text-slate-900"
-                : "scroll-mt-20 mt-6 mb-2.5 text-lg font-bold text-slate-900 tracking-tight border-b border-slate-100 pb-1.5"
-            }
+                : "scroll-mt-20 mt-6 mb-2.5 text-lg font-bold text-slate-900 tracking-tight border-b border-slate-100 pb-1.5",
+              pendingStyle?.textColor && pendingStyle.textColor !== "default" && "text-inherit",
+            )}
           >
             {renderInline(rawText)}
           </h2>,
+          `h2-${i}`,
         )
       } else {
-        blocks.push(
+        pushNode(
           <h3
             key={`h-${i}`}
             id={id}
-            className={
+            className={cn(
               isEditorial
                 ? "scroll-mt-8 mt-6 mb-2 text-lg leading-snug font-semibold text-slate-900"
-                : "scroll-mt-20 mt-4 mb-2 text-sm sm:text-base font-bold text-slate-800"
-            }
+                : "scroll-mt-20 mt-4 mb-2 text-sm sm:text-base font-bold text-slate-800",
+              pendingStyle?.textColor && pendingStyle.textColor !== "default" && "text-inherit",
+            )}
           >
             {renderInline(rawText)}
           </h3>,
+          `h3-${i}`,
         )
       }
       i += 1
@@ -383,17 +424,19 @@ export function KnowledgeDocRenderer({
       continue
     }
 
-    blocks.push(
+    pushNode(
       <p
         key={`p-${i}`}
-        className={
+        className={cn(
           isEditorial
             ? "my-3.5 text-base leading-7 text-slate-600 text-pretty"
-            : "my-2 text-xs sm:text-sm text-slate-700 leading-relaxed"
-        }
+            : "my-2 text-xs sm:text-sm text-slate-700 leading-relaxed",
+          pendingStyle?.textColor && pendingStyle.textColor !== "default" && "text-inherit",
+        )}
       >
         {renderInline(line)}
       </p>,
+      `p-${i}`,
     )
     i += 1
   }

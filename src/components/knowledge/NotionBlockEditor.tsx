@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import {
   ArrowDown,
   ArrowUp,
   Bold,
   Check,
   CheckSquare,
+  ChevronRight,
   Code,
   Copy,
   Eye,
@@ -22,22 +24,31 @@ import {
   Loader2,
   MessageSquareQuote,
   Minus,
+  Paintbrush,
   Plus,
+  RefreshCw,
+  Search,
   Sparkles,
   Table,
   Trash2,
 } from "lucide-react"
 import { KnowledgeDocRenderer } from "./KnowledgeDocRenderer"
 import {
+  BLOCK_BG_COLORS,
+  BLOCK_TEXT_COLORS,
+  BLOCK_TYPE_LABELS,
   blocksToMarkdown,
   createBlock,
   markdownToBlocks,
   SLASH_COMMANDS,
+  type BlockBgColor,
+  type BlockTextColor,
   type CalloutKind,
   type DocBlock,
   type DocBlockType,
   type SlashCommandDef,
 } from "./notionBlocks"
+import { toast } from "@/components/ui/toast"
 import { cn } from "@/lib/utils"
 
 interface NotionBlockEditorProps {
@@ -143,7 +154,13 @@ export function NotionBlockEditor({
     insertNewBelow?: boolean
   } | null>(null)
   const [slashActiveIdx, setSlashActiveIdx] = useState(0)
-  const [actionMenuBlockId, setActionMenuBlockId] = useState<string | null>(null)
+  const [actionMenu, setActionMenu] = useState<{
+    blockId: string
+    top: number
+    left: number
+  } | null>(null)
+  const [actionSearch, setActionSearch] = useState("")
+  const [actionSubmenu, setActionSubmenu] = useState<"turnInto" | "color" | null>(null)
   const [selectionBar, setSelectionBar] = useState<{
     blockId: string
     start: number
@@ -166,17 +183,28 @@ export function NotionBlockEditor({
     }
   }, [value])
 
-  // Close menus when clicking outside
+  // Close menus when clicking outside or pressing Escape
   useEffect(() => {
     const onDocMouseDown = (e: MouseEvent) => {
       const target = e.target as HTMLElement
       if (!target.closest("[data-notion-menu]")) {
         setSlashMenu(null)
-        setActionMenuBlockId(null)
+        setActionMenu(null)
+        setActionSubmenu(null)
+      }
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setActionMenu(null)
+        setActionSubmenu(null)
       }
     }
     document.addEventListener("mousedown", onDocMouseDown)
-    return () => document.removeEventListener("mousedown", onDocMouseDown)
+    document.addEventListener("keydown", onKeyDown)
+    return () => {
+      document.removeEventListener("mousedown", onDocMouseDown)
+      document.removeEventListener("keydown", onKeyDown)
+    }
   }, [])
 
   const commitBlocks = useCallback(
@@ -686,9 +714,17 @@ export function NotionBlockEditor({
         }
 
         const isSlashOpen = slashMenu?.blockId === block.id
-        const isActionOpen = actionMenuBlockId === block.id
+        const isActionOpen = actionMenu?.blockId === block.id
         const isSelectionOpen = selectionBar?.blockId === block.id
         const isFocused = focusedBlockId === block.id
+        const blockTextCls =
+          block.textColor && block.textColor !== "default"
+            ? BLOCK_TEXT_COLORS[block.textColor]?.textClass
+            : ""
+        const blockBgCls =
+          block.bgColor && block.bgColor !== "default"
+            ? BLOCK_BG_COLORS[block.bgColor]?.bgClass
+            : ""
 
         return (
           <div
@@ -709,15 +745,19 @@ export function NotionBlockEditor({
             }}
             className={cn(
               "group relative flex items-start rounded-lg py-0.5 transition-colors",
+              blockBgCls && `${blockBgCls} px-2.5 py-1.5`,
+              blockTextCls,
               dropTargetBlockId === block.id && "border-t-2 border-blue-500",
-              isFocused && "bg-slate-50/60",
+              isActionOpen
+                ? "bg-blue-50/90 ring-1 ring-blue-200/90"
+                : !blockBgCls && isFocused && "bg-slate-50/60",
             )}
           >
             {/* Left Notion Gutter (+ and Drag Handle) in margin on sm+ so text aligns flush with page title */}
             <div
               className={cn(
                 "flex shrink-0 items-center gap-0.5 pt-1 transition-opacity sm:absolute sm:-left-11 sm:top-0.5",
-                isFocused
+                isFocused || isActionOpen
                   ? "opacity-100"
                   : "opacity-0 group-hover:opacity-100 focus-within:opacity-100",
               )}
@@ -742,78 +782,34 @@ export function NotionBlockEditor({
                   setDraggedBlockId(null)
                   setDropTargetBlockId(null)
                 }}
-                onClick={() =>
-                  setActionMenuBlockId((prev) => (prev === block.id ? null : block.id))
-                }
-                title="Kéo để sắp xếp hoặc nhấn để tùy chọn"
-                className="flex h-6 w-5 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-grab active:cursor-grabbing"
+                onClick={(e) => {
+                  if (actionMenu?.blockId === block.id) {
+                    setActionMenu(null)
+                    setActionSubmenu(null)
+                    return
+                  }
+                  const rect = e.currentTarget.getBoundingClientRect()
+                  const menuW = 256
+                  const left =
+                    rect.left >= menuW + 16
+                      ? rect.left - menuW - 8
+                      : Math.min(window.innerWidth - menuW - 12, Math.max(12, rect.right + 8))
+                  const top = Math.min(window.innerHeight - 380, Math.max(12, rect.top - 8))
+                  setActionSearch("")
+                  setActionSubmenu(null)
+                  setActionMenu({ blockId: block.id, top, left })
+                }}
+                title="Kéo để sắp xếp hoặc nhấn để mở menu khối"
+                className={cn(
+                  "flex h-6 w-5 items-center justify-center rounded cursor-grab active:cursor-grabbing",
+                  isActionOpen
+                    ? "bg-blue-100 text-blue-700"
+                    : "text-slate-400 hover:bg-slate-100 hover:text-slate-700",
+                )}
               >
                 <GripVertical className="h-3.5 w-3.5" />
               </button>
             </div>
-
-            {/* Block Action Menu */}
-            {isActionOpen && (
-              <div
-                data-notion-menu
-                className="absolute top-8 -left-10 z-40 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl text-xs"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    const dup = createBlock(block.type, { ...block, id: undefined })
-                    commitBlocks((prev) => {
-                      const copy = [...prev]
-                      copy.splice(index + 1, 0, dup)
-                      return copy
-                    })
-                    setActionMenuBlockId(null)
-                  }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 cursor-pointer"
-                >
-                  <Copy className="h-3.5 w-3.5" />
-                  <span>Nhân bản khối</span>
-                </button>
-                {index > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      moveBlock(block.id, blocks[index - 1].id)
-                      setActionMenuBlockId(null)
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 cursor-pointer"
-                  >
-                    <ArrowUp className="h-3.5 w-3.5" />
-                    <span>Di chuyển lên</span>
-                  </button>
-                )}
-                {index < blocks.length - 1 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      moveBlock(block.id, blocks[index + 1].id)
-                      setActionMenuBlockId(null)
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 cursor-pointer"
-                  >
-                    <ArrowDown className="h-3.5 w-3.5" />
-                    <span>Di chuyển xuống</span>
-                  </button>
-                )}
-                <div className="my-1 border-t border-slate-100" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    commitBlocks((prev) => prev.filter((b) => b.id !== block.id))
-                    setActionMenuBlockId(null)
-                  }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>Xóa khối</span>
-                </button>
-              </div>
-            )}
 
             {/* Main Block Content */}
             <div className="relative flex-1 min-w-0">
@@ -1279,6 +1275,7 @@ export function NotionBlockEditor({
                           "text-base leading-7",
                           block.checked ? "line-through text-slate-400" : "text-slate-700",
                         ),
+                      blockTextCls && "text-inherit",
                     )}
                   />
                 </div>
@@ -1346,6 +1343,341 @@ export function NotionBlockEditor({
       >
         Nhấp vào đây hoặc gõ <kbd className="rounded border border-slate-200 px-1 text-[10px]">/</kbd> để thêm khối mới...
       </div>
+
+      {/* Portaled Notion Block Action Menu (never overlaps block text) */}
+      {typeof document !== "undefined" &&
+        actionMenu &&
+        (() => {
+          const targetIdx = blocks.findIndex((b) => b.id === actionMenu.blockId)
+          const targetBlk = targetIdx >= 0 ? blocks[targetIdx] : null
+          if (!targetBlk) return null
+
+          const q = normalizeText(actionSearch)
+          const words = targetBlk.text.trim() ? targetBlk.text.trim().split(/\s+/).length : 0
+          const chars = targetBlk.text.length
+
+          const turnIntoTargets: Array<{ type: DocBlockType; label: string; lang?: string }> = [
+            { type: "paragraph", label: "Văn bản" },
+            { type: "h1", label: "Heading 1" },
+            { type: "h2", label: "Heading 2" },
+            { type: "h3", label: "Heading 3" },
+            { type: "bullet", label: "Danh sách" },
+            { type: "numbered", label: "Đánh số" },
+            { type: "todo", label: "Checklist" },
+            { type: "callout", label: "Callout" },
+            { type: "quote", label: "Trích dẫn" },
+            { type: "code", label: "Code Block" },
+          ]
+
+          const showTurnInto = !q || normalizeText("chuyen doi turn into").includes(q)
+          const showColor = !q || normalizeText("mau sac color nen chu").includes(q)
+          const showCopy = !q || normalizeText("sao chep copy").includes(q)
+          const showDup = !q || normalizeText("nhan ban duplicate").includes(q)
+          const showUp = targetIdx > 0 && (!q || normalizeText("di chuyen len up").includes(q))
+          const showDown =
+            targetIdx < blocks.length - 1 &&
+            (!q || normalizeText("di chuyen xuong down").includes(q))
+          const showDelete = !q || normalizeText("xoa khoi delete").includes(q)
+
+          return createPortal(
+            <div
+              data-notion-menu
+              style={{ top: actionMenu.top, left: actionMenu.left }}
+              className="fixed z-[9999] w-64 rounded-2xl border border-slate-200/90 bg-white p-1.5 shadow-2xl text-xs text-slate-700"
+            >
+              {/* Search actions */}
+              <div className="p-1">
+                <div className="relative">
+                  <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    autoFocus
+                    type="text"
+                    value={actionSearch}
+                    onChange={(e) => setActionSearch(e.target.value)}
+                    placeholder="Tìm thao tác..."
+                    className="h-8 w-full rounded-lg border border-blue-500 bg-white pl-8 pr-2.5 text-xs text-slate-900 placeholder:text-slate-400 ring-2 ring-blue-500/20 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="px-2.5 pt-1.5 pb-1 text-[11px] font-medium text-slate-400">
+                {BLOCK_TYPE_LABELS[targetBlk.type]}
+              </div>
+
+              {/* Submenu triggers */}
+              {showTurnInto && (
+                <div
+                  className="relative"
+                  onMouseEnter={() => setActionSubmenu("turnInto")}
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActionSubmenu((s) => (s === "turnInto" ? null : "turnInto"))
+                    }
+                    className={cn(
+                      "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 hover:bg-slate-100 cursor-pointer",
+                      actionSubmenu === "turnInto" && "bg-slate-100 text-slate-950",
+                    )}
+                  >
+                    <span className="flex items-center gap-2">
+                      <RefreshCw className="h-3.5 w-3.5 text-slate-500" />
+                      <span>Chuyển đổi sang</span>
+                    </span>
+                    <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                  </button>
+
+                  {actionSubmenu === "turnInto" && (
+                    <div
+                      data-notion-menu
+                      className="absolute top-0 left-full ml-1.5 w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"
+                    >
+                      {turnIntoTargets.map((opt) => {
+                        const Icon = SLASH_ICON_MAP[opt.type] || FileText
+                        const active = targetBlk.type === opt.type
+                        return (
+                          <button
+                            key={opt.type}
+                            type="button"
+                            onClick={() => {
+                              commitBlocks((prev) =>
+                                prev.map((b) =>
+                                  b.id === targetBlk.id
+                                    ? {
+                                        ...b,
+                                        type: opt.type,
+                                        checked: opt.type === "todo" ? false : b.checked,
+                                        calloutKind:
+                                          opt.type === "callout" ? b.calloutKind || "NOTE" : b.calloutKind,
+                                        language:
+                                          opt.type === "code" ? b.language || "ts" : b.language,
+                                      }
+                                    : b,
+                                ),
+                              )
+                              setActionMenu(null)
+                              setActionSubmenu(null)
+                              focusBlock(targetBlk.id, "end")
+                            }}
+                            className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left hover:bg-slate-100 cursor-pointer"
+                          >
+                            <span className="flex items-center gap-2">
+                              <Icon className="h-3.5 w-3.5 text-slate-500" />
+                              <span>{opt.label}</span>
+                            </span>
+                            {active && <Check className="h-3.5 w-3.5 text-blue-600" />}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {showColor && (
+                <div
+                  className="relative"
+                  onMouseEnter={() => setActionSubmenu("color")}
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActionSubmenu((s) => (s === "color" ? null : "color"))
+                    }
+                    className={cn(
+                      "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 hover:bg-slate-100 cursor-pointer",
+                      actionSubmenu === "color" && "bg-slate-100 text-slate-950",
+                    )}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Paintbrush className="h-3.5 w-3.5 text-slate-500" />
+                      <span>Màu sắc</span>
+                    </span>
+                    <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                  </button>
+
+                  {actionSubmenu === "color" && (
+                    <div
+                      data-notion-menu
+                      className="absolute top-0 left-full ml-1.5 w-52 max-h-80 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl space-y-2.5"
+                    >
+                      <div className="space-y-1">
+                        <span className="px-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                          Màu chữ
+                        </span>
+                        {(Object.keys(BLOCK_TEXT_COLORS) as BlockTextColor[]).map((key) => {
+                          const cfg = BLOCK_TEXT_COLORS[key]
+                          const active = (targetBlk.textColor || "default") === key
+                          return (
+                            <button
+                              key={`tc-${key}`}
+                              type="button"
+                              onClick={() => {
+                                commitBlocks((prev) =>
+                                  prev.map((b) =>
+                                    b.id === targetBlk.id ? { ...b, textColor: key } : b,
+                                  ),
+                                )
+                              }}
+                              className="flex w-full items-center justify-between rounded-lg px-2 py-1 hover:bg-slate-100 cursor-pointer"
+                            >
+                              <span className="flex items-center gap-2">
+                                <span
+                                  style={{ color: cfg.swatchHex }}
+                                  className="inline-flex h-5 w-5 items-center justify-center rounded border border-slate-200 bg-white font-bold text-xs"
+                                >
+                                  A
+                                </span>
+                                <span>{cfg.label}</span>
+                              </span>
+                              {active && <Check className="h-3.5 w-3.5 text-blue-600" />}
+                            </button>
+                          )
+                        })}
+                      </div>
+
+                      <div className="border-t border-slate-100 pt-2 space-y-1">
+                        <span className="px-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                          Màu nền
+                        </span>
+                        {(Object.keys(BLOCK_BG_COLORS) as BlockBgColor[]).map((key) => {
+                          const cfg = BLOCK_BG_COLORS[key]
+                          const active = (targetBlk.bgColor || "default") === key
+                          return (
+                            <button
+                              key={`bg-${key}`}
+                              type="button"
+                              onClick={() => {
+                                commitBlocks((prev) =>
+                                  prev.map((b) =>
+                                    b.id === targetBlk.id ? { ...b, bgColor: key } : b,
+                                  ),
+                                )
+                              }}
+                              className="flex w-full items-center justify-between rounded-lg px-2 py-1 hover:bg-slate-100 cursor-pointer"
+                            >
+                              <span className="flex items-center gap-2">
+                                <span
+                                  style={{ backgroundColor: cfg.swatchHex }}
+                                  className="inline-block h-5 w-5 rounded border border-slate-200"
+                                />
+                                <span>{cfg.label}</span>
+                              </span>
+                              {active && <Check className="h-3.5 w-3.5 text-blue-600" />}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="my-1 border-t border-slate-100" />
+
+              {showCopy && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(targetBlk.text)
+                    toast.success("Đã sao chép nội dung khối")
+                    setActionMenu(null)
+                    setActionSubmenu(null)
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 hover:bg-slate-100 cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <Link2 className="h-3.5 w-3.5 text-slate-500" />
+                    <span>Sao chép nội dung</span>
+                  </span>
+                  <span className="text-[10px] text-slate-400">Alt+⇧+L</span>
+                </button>
+              )}
+
+              {showDup && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const dup = createBlock(targetBlk.type, { ...targetBlk, id: undefined })
+                    commitBlocks((prev) => {
+                      const copy = [...prev]
+                      copy.splice(targetIdx + 1, 0, dup)
+                      return copy
+                    })
+                    setActionMenu(null)
+                    setActionSubmenu(null)
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 hover:bg-slate-100 cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <Copy className="h-3.5 w-3.5 text-slate-500" />
+                    <span>Nhân bản</span>
+                  </span>
+                  <span className="text-[10px] text-slate-400">Ctrl+D</span>
+                </button>
+              )}
+
+              {showUp && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    moveBlock(targetBlk.id, blocks[targetIdx - 1].id)
+                    setActionMenu(null)
+                    setActionSubmenu(null)
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 hover:bg-slate-100 cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <ArrowUp className="h-3.5 w-3.5 text-slate-500" />
+                    <span>Di chuyển lên</span>
+                  </span>
+                  <span className="text-[10px] text-slate-400">Alt+↑</span>
+                </button>
+              )}
+
+              {showDown && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    moveBlock(targetBlk.id, blocks[targetIdx + 1].id)
+                    setActionMenu(null)
+                    setActionSubmenu(null)
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 hover:bg-slate-100 cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <ArrowDown className="h-3.5 w-3.5 text-slate-500" />
+                    <span>Di chuyển xuống</span>
+                  </span>
+                  <span className="text-[10px] text-slate-400">Alt+↓</span>
+                </button>
+              )}
+
+              {showDelete && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    commitBlocks((prev) => prev.filter((b) => b.id !== targetBlk.id))
+                    setActionMenu(null)
+                    setActionSubmenu(null)
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Xóa khối</span>
+                  </span>
+                  <span className="text-[10px] text-rose-400">Del</span>
+                </button>
+              )}
+
+              <div className="mt-1.5 border-t border-slate-100 px-2.5 pt-1.5 pb-1 text-[11px] text-slate-400 tabular-nums">
+                {words} từ · {chars} ký tự
+              </div>
+            </div>,
+            document.body,
+          )
+        })()}
     </div>
   )
 }

@@ -15,6 +15,66 @@ export type DocBlockType =
 
 export type CalloutKind = "NOTE" | "TIP" | "WARNING"
 
+export type BlockTextColor =
+  | "default"
+  | "gray"
+  | "amber"
+  | "green"
+  | "blue"
+  | "violet"
+  | "rose"
+
+export type BlockBgColor =
+  | "default"
+  | "gray"
+  | "amber"
+  | "green"
+  | "blue"
+  | "violet"
+  | "rose"
+
+export const BLOCK_TEXT_COLORS: Record<
+  BlockTextColor,
+  { label: string; textClass: string; swatchHex: string }
+> = {
+  default: { label: "Mặc định", textClass: "", swatchHex: "#0f172a" },
+  gray: { label: "Xám", textClass: "text-slate-500", swatchHex: "#64748b" },
+  amber: { label: "Vàng cam", textClass: "text-amber-700", swatchHex: "#b45309" },
+  green: { label: "Xanh lá", textClass: "text-emerald-700", swatchHex: "#047857" },
+  blue: { label: "Xanh dương", textClass: "text-blue-700", swatchHex: "#1d4ed8" },
+  violet: { label: "Tím", textClass: "text-violet-700", swatchHex: "#6d28d9" },
+  rose: { label: "Đỏ hồng", textClass: "text-rose-700", swatchHex: "#be123c" },
+}
+
+export const BLOCK_BG_COLORS: Record<
+  BlockBgColor,
+  { label: string; bgClass: string; swatchHex: string }
+> = {
+  default: { label: "Không nền", bgClass: "", swatchHex: "#ffffff" },
+  gray: { label: "Xám nhạt", bgClass: "bg-slate-100/90", swatchHex: "#f1f5f9" },
+  amber: { label: "Vàng nhạt", bgClass: "bg-amber-50/90", swatchHex: "#fef3c7" },
+  green: { label: "Xanh lá nhạt", bgClass: "bg-emerald-50/90", swatchHex: "#d1fae5" },
+  blue: { label: "Xanh dương nhạt", bgClass: "bg-blue-50/90", swatchHex: "#dbeafe" },
+  violet: { label: "Tím nhạt", bgClass: "bg-violet-50/90", swatchHex: "#ede9fe" },
+  rose: { label: "Đỏ hồng nhạt", bgClass: "bg-rose-50/90", swatchHex: "#ffe4e6" },
+}
+
+export const BLOCK_TYPE_LABELS: Record<DocBlockType, string> = {
+  paragraph: "Văn bản",
+  h1: "Heading 1",
+  h2: "Heading 2",
+  h3: "Heading 3",
+  bullet: "Danh sách",
+  numbered: "Đánh số",
+  todo: "Checklist",
+  callout: "Callout",
+  quote: "Trích dẫn",
+  code: "Code Block",
+  divider: "Đường kẻ",
+  image: "Hình ảnh",
+  table: "Bảng",
+}
+
 export interface DocBlock {
   id: string
   type: DocBlockType
@@ -25,6 +85,8 @@ export interface DocBlock {
   imageUrl?: string
   caption?: string
   rows?: string[][]
+  textColor?: BlockTextColor
+  bgColor?: BlockBgColor
 }
 
 let blockCounter = 0
@@ -167,12 +229,34 @@ export const SLASH_COMMANDS: SlashCommandDef[] = [
   },
 ]
 
+export function parseBlockStyleComment(
+  rawAttr: string,
+): { textColor?: BlockTextColor; bgColor?: BlockBgColor } {
+  const result: { textColor?: BlockTextColor; bgColor?: BlockBgColor } = {}
+  rawAttr.split(";").forEach((pair) => {
+    const [k, v] = pair.split("=").map((s) => s.trim())
+    if (k === "text" && v && v in BLOCK_TEXT_COLORS) {
+      result.textColor = v as BlockTextColor
+    }
+    if (k === "bg" && v && v in BLOCK_BG_COLORS) {
+      result.bgColor = v as BlockBgColor
+    }
+  })
+  return result
+}
+
 export function markdownToBlocks(markdown: string): DocBlock[] {
   const raw = String(markdown || "")
   if (!raw.trim()) return [createBlock("paragraph")]
 
   const lines = raw.split(/\r?\n/)
   const blocks: DocBlock[] = []
+  let pendingStyle: { textColor?: BlockTextColor; bgColor?: BlockBgColor } | null = null
+  const pushBlock = (type: DocBlockType, patch: Partial<DocBlock> = {}) => {
+    const merged = pendingStyle ? { ...pendingStyle, ...patch } : patch
+    pendingStyle = null
+    blocks.push(createBlock(type, merged))
+  }
   let i = 0
 
   while (i < lines.length) {
@@ -180,6 +264,13 @@ export function markdownToBlocks(markdown: string): DocBlock[] {
     const trimmed = line.trim()
 
     if (!trimmed) {
+      i += 1
+      continue
+    }
+
+    const styleMatch = trimmed.match(/^<!--\s*kb-style:([^>]+?)\s*-->$/)
+    if (styleMatch) {
+      pendingStyle = parseBlockStyleComment(styleMatch[1])
       i += 1
       continue
     }
@@ -193,19 +284,17 @@ export function markdownToBlocks(markdown: string): DocBlock[] {
         codeLines.push(lines[i])
         i += 1
       }
-      blocks.push(
-        createBlock("code", {
-          language: lang,
-          text: codeLines.join("\n"),
-        }),
-      )
+      pushBlock("code", {
+        language: lang,
+        text: codeLines.join("\n"),
+      })
       i += 1
       continue
     }
 
     // Divider
     if (/^---+$/.test(trimmed)) {
-      blocks.push(createBlock("divider"))
+      pushBlock("divider")
       i += 1
       continue
     }
@@ -215,7 +304,7 @@ export function markdownToBlocks(markdown: string): DocBlock[] {
     if (headingMatch) {
       const level = headingMatch[1].length
       const type: DocBlockType = level === 1 ? "h1" : level === 2 ? "h2" : "h3"
-      blocks.push(createBlock(type, { text: headingMatch[2] }))
+      pushBlock(type, { text: headingMatch[2] })
       i += 1
       continue
     }
@@ -241,7 +330,7 @@ export function markdownToBlocks(markdown: string): DocBlock[] {
         rows.push(normalized)
         i += 1
       }
-      blocks.push(createBlock("table", { rows }))
+      pushBlock("table", { rows })
       continue
     }
 
@@ -261,14 +350,12 @@ export function markdownToBlocks(markdown: string): DocBlock[] {
         const rest = [calloutMatch[2], ...quoteLines.slice(1)].filter(
           (l, idx) => idx > 0 || l.trim() !== "",
         )
-        blocks.push(
-          createBlock("callout", {
-            calloutKind: kind,
-            text: rest.join("\n"),
-          }),
-        )
+        pushBlock("callout", {
+          calloutKind: kind,
+          text: rest.join("\n"),
+        })
       } else {
-        blocks.push(createBlock("quote", { text: quoteLines.join("\n") }))
+        pushBlock("quote", { text: quoteLines.join("\n") })
       }
       continue
     }
@@ -276,12 +363,10 @@ export function markdownToBlocks(markdown: string): DocBlock[] {
     // Standalone image ![alt](url)
     const imgMatch = trimmed.match(/^!\[([^\]]*)\]\(([^)]+)\)$/)
     if (imgMatch) {
-      blocks.push(
-        createBlock("image", {
-          caption: imgMatch[1] || "",
-          imageUrl: imgMatch[2],
-        }),
-      )
+      pushBlock("image", {
+        caption: imgMatch[1] || "",
+        imageUrl: imgMatch[2],
+      })
       i += 1
       continue
     }
@@ -289,12 +374,10 @@ export function markdownToBlocks(markdown: string): DocBlock[] {
     // Checklist item
     const todoMatch = line.match(/^\s*[-*]\s+\[(x|X| )\]\s+(.*)$/)
     if (todoMatch) {
-      blocks.push(
-        createBlock("todo", {
-          checked: todoMatch[1].toLowerCase() === "x",
-          text: todoMatch[2],
-        }),
-      )
+      pushBlock("todo", {
+        checked: todoMatch[1].toLowerCase() === "x",
+        text: todoMatch[2],
+      })
       i += 1
       continue
     }
@@ -302,7 +385,7 @@ export function markdownToBlocks(markdown: string): DocBlock[] {
     // Bullet item
     const bulletMatch = line.match(/^\s*[-*]\s+(.*)$/)
     if (bulletMatch) {
-      blocks.push(createBlock("bullet", { text: bulletMatch[1] }))
+      pushBlock("bullet", { text: bulletMatch[1] })
       i += 1
       continue
     }
@@ -310,7 +393,7 @@ export function markdownToBlocks(markdown: string): DocBlock[] {
     // Numbered item
     const numMatch = line.match(/^\s*\d+\.\s+(.*)$/)
     if (numMatch) {
-      blocks.push(createBlock("numbered", { text: numMatch[1] }))
+      pushBlock("numbered", { text: numMatch[1] })
       i += 1
       continue
     }
@@ -323,6 +406,7 @@ export function markdownToBlocks(markdown: string): DocBlock[] {
       const nextTrimmed = nextLine.trim()
       if (
         !nextTrimmed ||
+        /^<!--\s*kb-style:/.test(nextTrimmed) ||
         nextTrimmed.startsWith("```") ||
         /^---+$/.test(nextTrimmed) ||
         /^(#{1,3})\s+/.test(nextLine) ||
@@ -336,7 +420,7 @@ export function markdownToBlocks(markdown: string): DocBlock[] {
       paraLines.push(nextLine)
       i += 1
     }
-    blocks.push(createBlock("paragraph", { text: paraLines.join("\n") }))
+    pushBlock("paragraph", { text: paraLines.join("\n") })
   }
 
   return blocks.length > 0 ? blocks : [createBlock("paragraph")]
@@ -414,17 +498,26 @@ export function blocksToMarkdown(blocks: DocBlock[]): string {
         break
     }
 
+    const styleParts: string[] = []
+    if (blk.textColor && blk.textColor !== "default") styleParts.push(`text=${blk.textColor}`)
+    if (blk.bgColor && blk.bgColor !== "default") styleParts.push(`bg=${blk.bgColor}`)
+    const finalSerialized =
+      styleParts.length > 0 && serialized
+        ? `<!-- kb-style:${styleParts.join(";")} -->\n${serialized}`
+        : serialized
+
     if (parts.length === 0) {
-      parts.push(serialized)
+      parts.push(finalSerialized)
       return
     }
 
     const sameListGroup =
+      styleParts.length === 0 &&
       prev &&
       LIST_TYPES.has(prev.type) &&
       LIST_TYPES.has(blk.type) &&
       prev.type === blk.type
-    parts.push(sameListGroup ? `\n${serialized}` : `\n\n${serialized}`)
+    parts.push(sameListGroup ? `\n${finalSerialized}` : `\n\n${finalSerialized}`)
   })
 
   return parts.join("")
