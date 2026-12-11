@@ -23,6 +23,7 @@ import {
   extractTocHeadings,
   KnowledgeDocRenderer,
 } from "@/components/knowledge/KnowledgeDocRenderer"
+import { KnowledgeImage } from "@/components/knowledge/KnowledgeImage"
 import { KnowledgeCanvasEditor } from "@/components/knowledge/KnowledgeCanvasEditor"
 import { KnowledgeVisibilityControl } from "@/components/knowledge/KnowledgeVisibilityControl"
 import { KnowledgeCommentsSection } from "@/components/knowledge/KnowledgeCommentsSection"
@@ -293,7 +294,7 @@ export function KnowledgeDetailView({
                         style={{ backgroundColor: `rgb(${r}, ${g}, ${b})` }}
                         className="relative h-40 w-full overflow-hidden rounded-xl border border-black/10 shadow-xs"
                       >
-                        <img
+                        <KnowledgeImage
                           src={coverSrc}
                           alt={item.title}
                           className="absolute inset-0 size-full object-cover"
@@ -459,7 +460,7 @@ export function KnowledgeDetailView({
   }
 
   return (
-    <div className={cn("flex w-full flex-col gap-6 pb-10", isDoc && "mx-auto max-w-[1320px]")}>
+    <div className="flex w-full flex-col gap-5 pb-10">
       {/* ─── TOP NAVIGATION & ACTION BAR (Outside Cover Image) ─── */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Button
@@ -547,18 +548,18 @@ export function KnowledgeDetailView({
 
       {/* ─── MAIN DETAIL CONTENT (2-Column Editorial Layout for Doc, Full Width for Dashboard) ─── */}
       {isDoc ? (
-        <div className="flex w-full flex-col lg:flex-row items-start gap-7 xl:gap-9">
-          {/* LEFT PRIMARY COLUMN */}
-          <div className="flex flex-1 min-w-0 w-full flex-col gap-6">
-            <header className="flex w-full min-w-0 flex-col gap-4">
+        <div className="flex w-full flex-col lg:flex-row items-start gap-6 xl:gap-7">
+          {/* LEFT PRIMARY COLUMN (Full-Width Document Sheet) */}
+          <div className="flex flex-1 min-w-0 w-full flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs">
+            <header className="flex w-full min-w-0 flex-col">
               <motion.div
                 initial={{ opacity: 0, scale: 0.985, y: 8 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 transition={springs.gentle}
                 style={{ backgroundColor: `rgb(${r}, ${g}, ${b})` }}
-                className="relative w-full overflow-hidden rounded-2xl border border-black/10 shadow-sm transition-colors duration-500 aspect-[21/9] max-h-[380px] min-h-[15rem]"
+                className="relative h-56 sm:h-64 xl:h-[300px] w-full overflow-hidden border-b border-slate-100 transition-colors duration-500"
               >
-                <img
+                <KnowledgeImage
                   src={coverSrc}
                   alt={item.title}
                   className="absolute inset-0 size-full object-cover"
@@ -627,7 +628,9 @@ export function KnowledgeDetailView({
                   </h1>
                 </div>
               </motion.div>
+            </header>
 
+            <div className="mx-auto flex w-full max-w-[960px] flex-col gap-6 px-6 sm:px-10 lg:px-12 py-7 sm:py-9">
               {/* Mobile Author Pill */}
               <div className="flex lg:hidden flex-wrap items-center justify-between gap-3">
                 <div className="inline-flex w-fit max-w-full items-center gap-3 rounded-xl border border-slate-200/80 bg-slate-100/80 px-3.5 py-2.5">
@@ -655,7 +658,6 @@ export function KnowledgeDetailView({
                   </div>
                 </div>
               </div>
-            </header>
 
             {item.summary && (
               <motion.p
@@ -755,10 +757,11 @@ export function KnowledgeDetailView({
                 </section>
               )}
             </footer>
+            </div>
           </div>
 
           {/* RIGHT STICKY EDITORIAL RAIL */}
-          <aside className="hidden lg:flex w-72 xl:w-80 shrink-0 flex-col gap-4 sticky top-20">
+          <aside className="hidden lg:flex w-80 xl:w-[340px] 2xl:w-[360px] shrink-0 flex-col gap-4 sticky top-20">
             {/* 1. Author & Metadata Card */}
             <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs space-y-3.5">
               <div className="flex items-center gap-3">
@@ -830,7 +833,7 @@ export function KnowledgeDetailView({
                           ?.scrollIntoView({ behavior: "smooth", block: "start" })
                       }}
                       className={cn(
-                        "block w-full truncate rounded-lg py-1.5 pr-2 text-left text-xs transition-colors hover:bg-slate-100 hover:text-slate-950 cursor-pointer",
+                        "block w-full line-clamp-2 leading-snug rounded-lg py-1.5 pr-2 text-left text-xs transition-colors hover:bg-slate-100 hover:text-slate-950 cursor-pointer",
                         h.level === 1 && "pl-2 font-semibold text-slate-800",
                         h.level === 2 && "pl-4 font-medium text-slate-600",
                         h.level === 3 && "pl-6 text-slate-500",
