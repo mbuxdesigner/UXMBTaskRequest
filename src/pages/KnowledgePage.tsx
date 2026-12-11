@@ -1,16 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { motion, AnimatePresence } from "framer-motion"
 import {
-  BarChart3,
   ChevronDown,
   FileText,
   GitBranch,
   Pin,
   Plus,
   RefreshCw,
-  Search,
   Trash2,
-  X,
 } from "lucide-react"
 import { getStoredSession, type UserSession } from "@/services/otpAuthService"
 import {
@@ -43,10 +40,8 @@ import {
 import { KnowledgeDocEditor } from "@/components/knowledge/KnowledgeDocEditor"
 import { KnowledgeCanvasEditor } from "@/components/knowledge/KnowledgeCanvasEditor"
 import { KnowledgeDetailView } from "@/components/knowledge/KnowledgeDetailView"
-import KnowledgeFilterPopover, {
-  KNOWLEDGE_SCOPE_LABELS,
-  type KnowledgeScopeFilter,
-} from "@/components/knowledge/KnowledgeFilterPopover"
+import type { KnowledgeScopeFilter } from "@/components/knowledge/KnowledgeFilterPopover"
+import { KnowledgePinSearchDock } from "@/components/knowledge/KnowledgePinSearchDock"
 import { KnowledgeEditorialCard } from "@/components/knowledge/KnowledgeEditorialCard"
 import PageHeader from "@/components/common/PageHeader"
 import { EmptyState } from "@/components/reui/empty-state"
@@ -84,27 +79,6 @@ function setHashItemId(id: string | null) {
   if (window.location.hash !== nextHash) {
     window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${nextHash}`)
   }
-}
-
-const TYPE_BADGE_META: Record<
-  KnowledgeType,
-  { label: string; icon: React.ComponentType<{ className?: string }>; badgeClass: string }
-> = {
-  doc: {
-    label: "Tài liệu",
-    icon: FileText,
-    badgeClass: "bg-blue-50 text-blue-700 border-blue-200/80",
-  },
-  canvas: {
-    label: "Canvas Flow",
-    icon: GitBranch,
-    badgeClass: "bg-violet-50 text-violet-700 border-violet-200/80",
-  },
-  dashboard: {
-    label: "Dashboard",
-    icon: BarChart3,
-    badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200/80",
-  },
 }
 
 export default function KnowledgePage() {
@@ -478,7 +452,8 @@ export default function KnowledgePage() {
               />
             </div>
           ) : (
-            <div className="w-full space-y-6">
+            <div className="relative flex min-h-[calc(100vh-170px)] w-full flex-col justify-between gap-6">
+              <div className="w-full space-y-6 flex-1">
               <PageHeader
                 breadcrumb={{ parent: "MBBank UX Platform", current: "Knowledge Hub" }}
                 title="Knowledge Hub"
@@ -556,158 +531,6 @@ export default function KnowledgePage() {
                   </div>
                 }
               />
-
-              {/* Toolbar (Search + Filter Popover directly on page) */}
-              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between relative z-20">
-                <div className="relative flex items-center rounded-lg border border-slate-200/90 bg-white shadow-2xs hover:border-slate-300 focus-within:border-slate-400 focus-within:ring-2 focus-within:ring-slate-900/5 h-8 w-full min-w-0 sm:max-w-xs focus-within:sm:max-w-sm transition-all duration-200">
-                  <div className="flex items-center justify-center pl-3 text-slate-400">
-                    <Search className="size-3.5" />
-                  </div>
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Tìm tài liệu, tag, tác giả..."
-                    className="h-8 w-full border-0 bg-transparent px-2.5 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
-                  />
-                  <AnimatePresence>
-                    {searchQuery && (
-                      <motion.button
-                        type="button"
-                        initial={{ opacity: 0, scale: 0.7 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0, scale: 0.7 }}
-                        onClick={() => setSearchQuery("")}
-                        className="mr-2 text-slate-400 hover:text-slate-600 cursor-pointer p-0.5"
-                        title="Xóa tìm kiếm"
-                      >
-                        <X className="size-3.5" />
-                      </motion.button>
-                    )}
-                  </AnimatePresence>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 lg:justify-end">
-                  <KnowledgeFilterPopover
-                    items={visibleItems}
-                    userEmails={userEmails}
-                    canCreate={canCreate}
-                    selectedTypes={selectedTypes}
-                    selectedScopes={selectedScopes}
-                    selectedCategories={selectedCategories}
-                    selectedTags={selectedTags}
-                    onTypesChange={setSelectedTypes}
-                    onScopesChange={setSelectedScopes}
-                    onCategoriesChange={setSelectedCategories}
-                    onTagsChange={setSelectedTags}
-                    onClearAll={clearPopoverFilters}
-                  />
-                </div>
-              </div>
-
-              {/* Active Filter Chips (only when filtered) */}
-              <AnimatePresence>
-                {activeFilterCount > 0 && (
-                  <motion.div
-                    initial={{ opacity: 0, y: -4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -4 }}
-                    transition={springs.snappy}
-                    className="flex flex-wrap items-center gap-1.5 text-[11px]"
-                  >
-                    <span className="text-slate-400 font-medium mr-1">Đang lọc:</span>
-                    <AnimatePresence mode="popLayout">
-                      {selectedTypes.map((type) => (
-                        <motion.span
-                          key={`chip-type-${type}`}
-                          layout
-                          initial={{ opacity: 0, scale: 0.85 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          exit={{ opacity: 0, scale: 0.85 }}
-                          transition={springs.snappy}
-                          className="inline-flex items-center gap-1 rounded-md bg-white border border-slate-200/80 px-2 py-0.5 font-medium text-slate-700 shadow-2xs"
-                        >
-                          <span>{TYPE_BADGE_META[type].label}</span>
-                          <button
-                            type="button"
-                            onClick={() => setSelectedTypes((prev) => prev.filter((t) => t !== type))}
-                            className="text-slate-400 hover:text-slate-800 cursor-pointer"
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </motion.span>
-                      ))}
-                      {selectedScopes.map((scope) => (
-                        <motion.span
-                          key={`chip-scope-${scope}`}
-                          layout
-                          initial={{ opacity: 0, scale: 0.85 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          exit={{ opacity: 0, scale: 0.85 }}
-                          transition={springs.snappy}
-                          className="inline-flex items-center gap-1 rounded-md bg-white border border-slate-200/80 px-2 py-0.5 font-medium text-slate-700 shadow-2xs"
-                        >
-                          <span>{KNOWLEDGE_SCOPE_LABELS[scope]}</span>
-                          <button
-                            type="button"
-                            onClick={() => setSelectedScopes((prev) => prev.filter((s) => s !== scope))}
-                            className="text-slate-400 hover:text-slate-800 cursor-pointer"
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </motion.span>
-                      ))}
-                      {selectedCategories.map((cat) => (
-                        <motion.span
-                          key={`chip-cat-${cat}`}
-                          layout
-                          initial={{ opacity: 0, scale: 0.85 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          exit={{ opacity: 0, scale: 0.85 }}
-                          transition={springs.snappy}
-                          className="inline-flex items-center gap-1 rounded-md bg-white border border-slate-200/80 px-2 py-0.5 font-medium text-slate-700 shadow-2xs"
-                        >
-                          <span>{cat}</span>
-                          <button
-                            type="button"
-                            onClick={() => setSelectedCategories((prev) => prev.filter((c) => c !== cat))}
-                            className="text-slate-400 hover:text-slate-800 cursor-pointer"
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </motion.span>
-                      ))}
-                      {selectedTags.map((tag) => (
-                        <motion.span
-                          key={`chip-tag-${tag}`}
-                          layout
-                          initial={{ opacity: 0, scale: 0.85 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          exit={{ opacity: 0, scale: 0.85 }}
-                          transition={springs.snappy}
-                          className="inline-flex items-center gap-1 rounded-md bg-violet-50 border border-violet-200/80 px-2 py-0.5 font-medium text-violet-700 shadow-2xs"
-                        >
-                          <span>#{tag}</span>
-                          <button
-                            type="button"
-                            onClick={() => setSelectedTags((prev) => prev.filter((t) => t !== tag))}
-                            className="text-violet-400 hover:text-violet-800 cursor-pointer"
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </motion.span>
-                      ))}
-                    </AnimatePresence>
-                    <button
-                      type="button"
-                      onClick={clearPopoverFilters}
-                      className="text-blue-600 hover:text-blue-700 font-semibold ml-1 cursor-pointer"
-                    >
-                      Xóa bộ lọc
-                    </button>
-                  </motion.div>
-                )}
-              </AnimatePresence>
 
               {/* Content Body */}
               {filteredItems.length === 0 ? (
@@ -823,6 +646,26 @@ export default function KnowledgePage() {
                   )}
                 </div>
               )}
+              </div>
+
+              {/* Sticky Bottom Centered PinUI Search & Filter Dock */}
+              <KnowledgePinSearchDock
+                searchQuery={searchQuery}
+                onSearchChange={setSearchQuery}
+                items={visibleItems}
+                userEmails={userEmails}
+                canCreate={canCreate}
+                selectedTypes={selectedTypes}
+                selectedScopes={selectedScopes}
+                selectedCategories={selectedCategories}
+                selectedTags={selectedTags}
+                onTypesChange={setSelectedTypes}
+                onScopesChange={setSelectedScopes}
+                onCategoriesChange={setSelectedCategories}
+                onTagsChange={setSelectedTags}
+                onClearPopoverFilters={clearPopoverFilters}
+                onClearAll={clearAllFilters}
+              />
             </div>
           )}
         </motion.div>

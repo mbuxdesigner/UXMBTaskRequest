@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from "react"
 import { createPortal } from "react-dom"
 import { motion, AnimatePresence } from "framer-motion"
-import { Filter, Check, X, Search, Layers, Shield, FolderOpen, Tag } from "lucide-react"
+import { Filter, Check, X, Search, Layers, Shield, FolderOpen, Tag, ChevronUp } from "lucide-react"
 import { KNOWLEDGE_CATEGORIES, type KnowledgeItemMeta, type KnowledgeType } from "@/types/knowledge"
 import { springs, originPopoverVariants, useAnchorOrigin } from "@/lib/motion"
 
@@ -29,7 +29,11 @@ export interface KnowledgeFilterPopoverProps {
   onCategoriesChange: (categories: string[]) => void
   onTagsChange: (tags: string[]) => void
   onClearAll: () => void
+  placement?: "bottom" | "top"
+  variant?: "default" | "pinui"
 }
+
+const PINUI_POPOVER_SPRING = { type: "spring" as const, visualDuration: 0.36, bounce: 0.14 }
 
 type FilterCategoryKey = "types" | "scopes" | "categories" | "tags"
 
@@ -131,11 +135,16 @@ export default function KnowledgeFilterPopover({
   onCategoriesChange,
   onTagsChange,
   onClearAll,
+  placement = "bottom",
+  variant = "default",
 }: KnowledgeFilterPopoverProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [activeCategory, setActiveCategory] = useState<FilterCategoryKey>("types")
   const [searchQuery, setSearchQuery] = useState("")
-  const [popoverPos, setPopoverPos] = useState<{ top: number; right: number }>({ top: 0, right: 16 })
+  const [popoverPos, setPopoverPos] = useState<{ top?: number; bottom?: number; right: number }>({
+    top: 0,
+    right: 16,
+  })
 
   const containerRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -155,9 +164,14 @@ export default function KnowledgeFilterPopover({
     const viewportW = window.innerWidth
     const viewportH = window.innerHeight
     const right = Math.max(12, Math.min(viewportW - 12, viewportW - rect.right))
-    const top = Math.min(rect.bottom + 8, Math.max(12, viewportH - 180))
-    setPopoverPos({ top, right })
-  }, [])
+    if (placement === "top") {
+      const bottom = Math.max(12, viewportH - rect.top + 10)
+      setPopoverPos({ bottom, right })
+    } else {
+      const top = Math.min(rect.bottom + 8, Math.max(12, viewportH - 180))
+      setPopoverPos({ top, right })
+    }
+  }, [placement])
 
   useLayoutEffect(() => {
     if (!isOpen) return
@@ -375,27 +389,73 @@ export default function KnowledgeFilterPopover({
   return (
     <div className="relative" ref={containerRef}>
       {/* Trigger Button */}
-      <motion.button
-        ref={triggerRef}
-        type="button"
-        whileTap={{ scale: 0.96 }}
-        onClick={() => setIsOpen(!isOpen)}
-        className={`h-8 px-3 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer select-none ${
-          activeFilterCount > 0
-            ? "bg-slate-900 text-white border-slate-900 shadow-xs"
-            : isOpen
-            ? "bg-slate-100 text-slate-900 border-slate-300"
-            : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50 hover:border-slate-300 shadow-2xs"
-        }`}
-      >
-        <Filter className="w-3.5 h-3.5" />
-        <span>Lọc</span>
-        {activeFilterCount > 0 && (
-          <span className="w-4 h-4 rounded-full bg-white text-slate-900 text-[10px] font-bold flex items-center justify-center shrink-0">
-            {activeFilterCount}
-          </span>
-        )}
-      </motion.button>
+      {variant === "pinui" ? (
+        <motion.button
+          ref={triggerRef}
+          type="button"
+          layout
+          whileTap={{ scale: 0.95 }}
+          transition={PINUI_POPOVER_SPRING}
+          onClick={() => setIsOpen(!isOpen)}
+          className={`h-[50px] px-4 rounded-[16px] text-[13.5px] font-medium tracking-[-0.005em] flex items-center gap-2 transition-colors cursor-pointer select-none ${
+            activeFilterCount > 0 || isOpen
+              ? "bg-[#141414] text-white shadow-[0_4px_18px_-4px_rgba(0,0,0,0.32),inset_0_0_0_1px_rgba(255,255,255,0.08)]"
+              : "bg-white text-[#141414] shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_-8px_rgba(0,0,0,0.14),inset_0_0_0_1px_rgba(0,0,0,0.07)] hover:bg-[#fafafa]"
+          }`}
+        >
+          <motion.span
+            animate={{ rotate: activeFilterCount > 0 ? 12 : 0 }}
+            transition={PINUI_POPOVER_SPRING}
+            className="inline-flex items-center justify-center shrink-0"
+          >
+            <Filter className="w-4 h-4" />
+          </motion.span>
+          <span>Lọc</span>
+          <AnimatePresence mode="popLayout" initial={false}>
+            {activeFilterCount > 0 && (
+              <motion.span
+                key={`count-${activeFilterCount}`}
+                initial={{ opacity: 0, scale: 0.6, filter: "blur(4px)" }}
+                animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+                exit={{ opacity: 0, scale: 0.6, filter: "blur(4px)" }}
+                transition={PINUI_POPOVER_SPRING}
+                className="min-w-[20px] h-5 px-1.5 rounded-full bg-white text-[#141414] text-[11px] font-bold flex items-center justify-center shrink-0 tabular-nums"
+              >
+                {activeFilterCount}
+              </motion.span>
+            )}
+          </AnimatePresence>
+          <motion.span
+            animate={{ rotate: isOpen ? 180 : 0 }}
+            transition={PINUI_POPOVER_SPRING}
+            className="inline-flex items-center justify-center shrink-0 opacity-75"
+          >
+            <ChevronUp className="w-3.5 h-3.5" />
+          </motion.span>
+        </motion.button>
+      ) : (
+        <motion.button
+          ref={triggerRef}
+          type="button"
+          whileTap={{ scale: 0.96 }}
+          onClick={() => setIsOpen(!isOpen)}
+          className={`h-8 px-3 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer select-none ${
+            activeFilterCount > 0
+              ? "bg-slate-900 text-white border-slate-900 shadow-xs"
+              : isOpen
+              ? "bg-slate-100 text-slate-900 border-slate-300"
+              : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50 hover:border-slate-300 shadow-2xs"
+          }`}
+        >
+          <Filter className="w-3.5 h-3.5" />
+          <span>Lọc</span>
+          {activeFilterCount > 0 && (
+            <span className="w-4 h-4 rounded-full bg-white text-slate-900 text-[10px] font-bold flex items-center justify-center shrink-0">
+              {activeFilterCount}
+            </span>
+          )}
+        </motion.button>
+      )}
 
       {/* Master-Detail 2-Column Popover Card portaled to document.body */}
       {typeof document !== "undefined" &&
@@ -404,17 +464,34 @@ export default function KnowledgeFilterPopover({
             {isOpen && (
               <motion.div
                 ref={popoverContentRef}
-                variants={originPopoverVariants}
-                initial="initial"
-                animate="animate"
-                exit="exit"
-                transition={springs.popover}
+                variants={variant === "pinui" ? undefined : originPopoverVariants}
+                initial={
+                  variant === "pinui"
+                    ? { opacity: 0, scale: 0.94, y: placement === "top" ? 8 : -8, filter: "blur(6px)" }
+                    : "initial"
+                }
+                animate={
+                  variant === "pinui"
+                    ? { opacity: 1, scale: 1, y: 0, filter: "blur(0px)" }
+                    : "animate"
+                }
+                exit={
+                  variant === "pinui"
+                    ? { opacity: 0, scale: 0.95, y: placement === "top" ? 6 : -6, filter: "blur(6px)" }
+                    : "exit"
+                }
+                transition={variant === "pinui" ? PINUI_POPOVER_SPRING : springs.popover}
                 style={{
-                  transformOrigin,
-                  top: popoverPos.top,
+                  transformOrigin: placement === "top" ? "bottom right" : transformOrigin,
+                  ...(popoverPos.top !== undefined ? { top: popoverPos.top } : {}),
+                  ...(popoverPos.bottom !== undefined ? { bottom: popoverPos.bottom } : {}),
                   right: popoverPos.right,
                 }}
-                className="fixed w-[min(524px,calc(100vw-2rem))] max-h-[min(480px,calc(100vh-120px))] flex flex-col overflow-hidden bg-white rounded-2xl border border-slate-200/90 shadow-2xl z-[9999]"
+                className={
+                  variant === "pinui"
+                    ? "fixed w-[min(524px,calc(100vw-2rem))] max-h-[min(480px,calc(100vh-120px))] flex flex-col overflow-hidden bg-white rounded-[18px] shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_18px_40px_-10px_rgba(0,0,0,0.22)] z-[9999]"
+                    : "fixed w-[min(524px,calc(100vw-2rem))] max-h-[min(480px,calc(100vh-120px))] flex flex-col overflow-hidden bg-white rounded-2xl border border-slate-200/90 shadow-2xl z-[9999]"
+                }
               >
                 {/* Fixed Header */}
                 <div className="shrink-0 flex items-center justify-between px-4 py-3 border-b border-slate-100">
@@ -459,13 +536,20 @@ export default function KnowledgeFilterPopover({
                           key={cat.key}
                           type="button"
                           onClick={() => handleSelectCategory(cat.key)}
-                          className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs transition-all cursor-pointer select-none whitespace-nowrap shrink-0 sm:w-full ${
+                          className={`relative flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs transition-colors cursor-pointer select-none whitespace-nowrap shrink-0 sm:w-full ${
                             isActive
-                              ? "bg-white text-slate-900 font-semibold shadow-2xs ring-1 ring-slate-200/80"
+                              ? "text-slate-900 font-semibold"
                               : "text-slate-600 font-medium hover:text-slate-900 hover:bg-slate-100/80"
                           }`}
                         >
-                          <span className="flex items-center gap-2 min-w-0">
+                          {isActive && (
+                            <motion.span
+                              layoutId="kb-filter-cat-active"
+                              transition={PINUI_POPOVER_SPRING}
+                              className="absolute inset-0 rounded-xl bg-white shadow-2xs ring-1 ring-slate-200/80"
+                            />
+                          )}
+                          <span className="relative z-10 flex items-center gap-2 min-w-0">
                             <Icon
                               className={`w-3.5 h-3.5 shrink-0 ${
                                 isActive ? "text-slate-900" : "text-slate-400"
@@ -475,7 +559,7 @@ export default function KnowledgeFilterPopover({
                           </span>
                           {cat.selectedCount > 0 ? (
                             <span
-                              className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${
+                              className={`relative z-10 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${
                                 isActive
                                   ? "bg-slate-900 text-white"
                                   : "bg-slate-200/90 text-slate-700"
@@ -484,7 +568,7 @@ export default function KnowledgeFilterPopover({
                               {cat.selectedCount}
                             </span>
                           ) : (
-                            <span className="text-[11px] font-mono text-slate-400 shrink-0 hidden sm:inline">
+                            <span className="relative z-10 text-[11px] font-mono text-slate-400 shrink-0 hidden sm:inline">
                               {cat.totalCount}
                             </span>
                           )}
