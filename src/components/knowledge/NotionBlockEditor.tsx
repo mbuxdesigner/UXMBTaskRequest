@@ -190,9 +190,13 @@ export function NotionBlockEditor({
     onChangeRef.current = onChange
   }, [onChange])
 
-  // Sync if value changes externally (e.g., switching from Markdown mode)
+  // Sync if value changes externally (e.g., switching from Markdown mode or Beautify)
   useEffect(() => {
     if (value !== lastEmittedRef.current) {
+      if (emitTimerRef.current !== null) {
+        window.clearTimeout(emitTimerRef.current)
+        emitTimerRef.current = null
+      }
       const parsed = markdownToBlocks(value)
       lastEmittedRef.current = blocksToMarkdown(parsed)
       pendingEmitRef.current = "none"

@@ -1,8 +1,11 @@
-import React, { useMemo, useRef, useState } from "react"
+import React, { useEffect, useMemo, useRef, useState } from "react"
 import { motion, AnimatePresence } from "framer-motion"
 import {
   ArrowLeft,
   Bot,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Code,
   Eye,
   ImagePlus,
@@ -14,6 +17,8 @@ import {
   SlidersHorizontal,
   Sparkles,
   Trash2,
+  Undo2,
+  Wand2,
   X,
 } from "lucide-react"
 import type { UserRole } from "@/data/mockData"
@@ -27,6 +32,13 @@ import { uploadFileToDrive } from "@/services/googleSheetService"
 import { KnowledgeDocRenderer } from "./KnowledgeDocRenderer"
 import { NotionBlockEditor } from "./NotionBlockEditor"
 import { KnowledgeVisibilityControl } from "./KnowledgeVisibilityControl"
+import {
+  analyzeDocumentForBeautify,
+  beautifyDocumentLocal,
+  type BeautifyAnalysis,
+  type BeautifyRuleId,
+} from "./docBeautifier"
+import { beautifyDocumentWithAI } from "./docBeautifierAI"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { toast } from "@/components/ui/toast"
@@ -108,8 +120,45 @@ export function KnowledgeDocEditor({
   const [saving, setSaving] = useState(false)
   const [uploadingCover, setUploadingCover] = useState(false)
 
+  const [analysis, setAnalysis] = useState<BeautifyAnalysis>(() =>
+    analyzeDocumentForBeautify({
+      title: initialItem.title,
+      summary: initialItem.summary,
+      content: initialItem.content || "",
+      category: initialItem.category || KNOWLEDGE_CATEGORIES[0],
+      tags: initialItem.tags || [],
+    }),
+  )
+  const [assistantManualOpen, setAssistantManualOpen] = useState(false)
+  const [dismissedSignature, setDismissedSignature] = useState<string | null>(null)
+  const [detailsExpanded, setDetailsExpanded] = useState(false)
+  const [beautifyingAI, setBeautifyingAI] = useState(false)
+  const [undoSnapshot, setUndoSnapshot] = useState<{
+    title: string
+    summary: string
+    content: string
+    category: string
+    tags: string[]
+    appliedLabel: string
+  } | null>(null)
+
   const coverInputRef = useRef<HTMLInputElement>(null)
   const summaryRef = useRef<HTMLTextAreaElement>(null)
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setAnalysis(
+        analyzeDocumentForBeautify({
+          title,
+          summary,
+          content,
+          category,
+          tags,
+        }),
+      )
+    }, 400)
+    return () => window.clearTimeout(timer)
+  }, [title, summary, content, category, tags])
 
   const wordCount = useMemo(() => {
     const clean = content
@@ -118,6 +167,86 @@ export function KnowledgeDocEditor({
       .trim()
     return clean ? clean.split(/\s+/).filter(Boolean).length : 0
   }, [content])
+
+  const autoDetectedVisible =
+    wordCount >= 12 &&
+    analysis.suggestions.length > 0 &&
+    dismissedSignature !== analysis.signature
+  const showAssistantCard = assistantManualOpen || autoDetectedVisible
+
+  const handleApplyLocalBeautify = (onlyRules?: BeautifyRuleId[], customLabel?: string) => {
+    const result = beautifyDocumentLocal(
+      { title, summary, content, category, tags },
+      onlyRules,
+    )
+    if (result.appliedRules.length === 0) {
+      toast.info("Bài viết đã gọn đẹp", "Không phát hiện mục nào cần định dạng thêm.")
+      return
+    }
+    setUndoSnapshot({
+      title,
+      summary,
+      content,
+      category,
+      tags: [...tags],
+      appliedLabel: customLabel || result.changeSummary.join(", "),
+    })
+    setSummary(result.summary)
+    setContent(result.content)
+    setCategory(result.category)
+    setTags(result.tags)
+    toast.success("Đã làm đẹp bài viết", result.changeSummary.join(" · "))
+  }
+
+  const handleApplyAIBeautify = async () => {
+    if (wordCount < 5 || beautifyingAI) return
+    setBeautifyingAI(true)
+    try {
+      const aiRes = await beautifyDocumentWithAI({
+        title,
+        summary,
+        content,
+        category,
+        tags,
+      })
+      setUndoSnapshot({
+        title,
+        summary,
+        content,
+        category,
+        tags: [...tags],
+        appliedLabel: "AI làm đẹp cấu trúc",
+      })
+      setContent(aiRes.content)
+      if (!summary.trim() && aiRes.summary) {
+        setSummary(aiRes.summary)
+      }
+      if (aiRes.category && (category === KNOWLEDGE_CATEGORIES[0] || category === "Khác")) {
+        setCategory(aiRes.category)
+      }
+      if (aiRes.tags && aiRes.tags.length > 0 && tags.length < 2) {
+        const merged = Array.from(new Set([...tags, ...aiRes.tags])).slice(0, 6)
+        setTags(merged)
+      }
+      toast.success("AI đã làm đẹp bài viết", "Bạn có thể bấm Hoàn tác nếu muốn quay lại bản trước.")
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Không thể kết nối AI lúc này."
+      toast.error("AI làm đẹp chưa sẵn sàng", msg)
+    } finally {
+      setBeautifyingAI(false)
+    }
+  }
+
+  const handleUndoBeautify = () => {
+    if (!undoSnapshot) return
+    setTitle(undoSnapshot.title)
+    setSummary(undoSnapshot.summary)
+    setContent(undoSnapshot.content)
+    setCategory(undoSnapshot.category)
+    setTags(undoSnapshot.tags)
+    setUndoSnapshot(null)
+    toast.info("Đã hoàn tác", "Khôi phục lại nội dung trước khi làm đẹp.")
+  }
 
   const ensureImageFileName = (file: File): File => {
     if (/\.[a-z0-9]+$/i.test(file.name)) return file
@@ -260,6 +389,44 @@ export function KnowledgeDocEditor({
               )
             })}
           </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            tactile
+            onClick={() => {
+              if (showAssistantCard) {
+                setAssistantManualOpen(false)
+                if (analysis.suggestions.length > 0) {
+                  setDismissedSignature(analysis.signature)
+                }
+              } else {
+                setDismissedSignature(null)
+                setAssistantManualOpen(true)
+              }
+            }}
+            className={cn(
+              "h-8 gap-1.5 text-xs cursor-pointer",
+              showAssistantCard &&
+                "border-violet-600 bg-violet-600 text-white hover:bg-violet-700 hover:text-white",
+            )}
+          >
+            <Wand2 className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Làm đẹp</span>
+            {analysis.suggestions.length > 0 && (
+              <span
+                className={cn(
+                  "inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold tabular-nums",
+                  showAssistantCard
+                    ? "bg-white/20 text-white"
+                    : "bg-violet-100 text-violet-700",
+                )}
+              >
+                {analysis.suggestions.length}
+              </span>
+            )}
+          </Button>
 
           <Button
             type="button"
@@ -423,6 +590,188 @@ export function KnowledgeDocEditor({
             </div>
 
             <div className="my-5 border-t border-slate-100" />
+
+            {/* Undo Banner + Auto-Detect & Beautify Assistant */}
+            <AnimatePresence initial={false}>
+              {undoSnapshot && (
+                <motion.div
+                  key="beautify-undo-banner"
+                  initial={{ opacity: 0, y: -6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={springs.snappy}
+                  className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200/90 bg-emerald-50/80 px-3.5 py-2 text-xs text-emerald-900"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                    <span className="truncate font-medium">
+                      Đã làm đẹp bài viết · {undoSnapshot.appliedLabel}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleUndoBeautify}
+                      className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-800 border border-emerald-200 hover:bg-emerald-100/70 transition-colors cursor-pointer"
+                    >
+                      <Undo2 className="h-3 w-3" />
+                      <span>Hoàn tác</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setUndoSnapshot(null)}
+                      aria-label="Đóng thông báo hoàn tác"
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-md text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+
+              {showAssistantCard && (
+                <motion.div
+                  key="beautify-assistant-card"
+                  initial={{ opacity: 0, y: -8, scale: 0.99 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -8, scale: 0.99 }}
+                  transition={springs.gentle}
+                  className="mb-5 rounded-2xl border border-violet-200/80 bg-gradient-to-br from-violet-50/75 via-white to-indigo-50/40 p-3.5 shadow-2xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-violet-100 text-violet-700">
+                        <Wand2 className="h-3.5 w-3.5" />
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        <span className="text-xs font-bold text-slate-900">
+                          {analysis.suggestions.length > 0
+                            ? `Phát hiện ${analysis.suggestions.length} điểm có thể làm đẹp`
+                            : "Bài viết đã gọn đẹp"}
+                        </span>
+                        <span
+                          className={cn(
+                            "inline-flex items-center rounded-full px-2 py-0.5 text-[10.5px] font-semibold tabular-nums",
+                            analysis.score >= 88
+                              ? "bg-emerald-100 text-emerald-700"
+                              : analysis.score >= 68
+                                ? "bg-amber-100 text-amber-800"
+                                : "bg-violet-100 text-violet-800",
+                          )}
+                        >
+                          {analysis.score}/100 · {analysis.scoreLabel}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      <Button
+                        type="button"
+                        size="sm"
+                        tactile
+                        disabled={analysis.suggestions.length === 0}
+                        onClick={() => handleApplyLocalBeautify()}
+                        className="h-7 gap-1 rounded-lg bg-violet-600 px-2.5 text-[11px] font-semibold text-white hover:bg-violet-700 disabled:opacity-45 cursor-pointer"
+                      >
+                        <Wand2 className="h-3 w-3" />
+                        <span>Làm đẹp nhanh</span>
+                      </Button>
+
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        tactile
+                        disabled={wordCount < 5 || beautifyingAI}
+                        onClick={() => void handleApplyAIBeautify()}
+                        className="h-7 gap-1 rounded-lg border-violet-200 bg-white px-2.5 text-[11px] font-semibold text-violet-700 hover:bg-violet-50 disabled:opacity-45 cursor-pointer"
+                      >
+                        {beautifyingAI ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3 w-3" />
+                        )}
+                        <span>{beautifyingAI ? "Đang xử lý..." : "AI làm đẹp"}</span>
+                      </Button>
+
+                      {analysis.suggestions.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setDetailsExpanded((v) => !v)}
+                          title={detailsExpanded ? "Thu gọn chi tiết" : "Xem chi tiết đề xuất"}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200/80 bg-white text-slate-500 hover:text-slate-900 cursor-pointer"
+                        >
+                          {detailsExpanded ? (
+                            <ChevronUp className="h-3.5 w-3.5" />
+                          ) : (
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAssistantManualOpen(false)
+                          if (analysis.suggestions.length > 0) {
+                            setDismissedSignature(analysis.signature)
+                          }
+                        }}
+                        title="Ẩn trợ lý làm đẹp"
+                        aria-label="Ẩn trợ lý làm đẹp"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Quick 1-click suggestion chips */}
+                  {analysis.suggestions.length > 0 && !detailsExpanded && (
+                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                      {analysis.suggestions.map((sug) => (
+                        <button
+                          key={sug.id}
+                          type="button"
+                          title={sug.description}
+                          onClick={() => handleApplyLocalBeautify([sug.id], sug.shortLabel)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-violet-200/70 bg-white/90 px-2 py-1 text-[11px] font-medium text-slate-700 hover:border-violet-400 hover:bg-violet-50 hover:text-violet-900 transition-colors cursor-pointer"
+                        >
+                          <Sparkles className="h-2.5 w-2.5 text-violet-500" />
+                          <span>{sug.shortLabel}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Expanded detailed suggestions list */}
+                  {analysis.suggestions.length > 0 && detailsExpanded && (
+                    <div className="mt-3 space-y-1.5 border-t border-violet-100 pt-2.5">
+                      {analysis.suggestions.map((sug) => (
+                        <div
+                          key={sug.id}
+                          className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/70 bg-white/90 px-3 py-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-slate-800">{sug.title}</p>
+                            <p className="text-[11px] text-slate-500 leading-snug">
+                              {sug.description}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleApplyLocalBeautify([sug.id], sug.shortLabel)}
+                            className="shrink-0 rounded-lg bg-violet-50 px-2.5 py-1 text-[11px] font-semibold text-violet-700 hover:bg-violet-100 transition-colors cursor-pointer"
+                          >
+                            Áp dụng
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             {/* Main Editor Area */}
             <AnimatePresence mode="wait">

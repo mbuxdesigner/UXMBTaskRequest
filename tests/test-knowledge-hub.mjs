@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
+import vm from "node:vm"
 import {
   canCommentOnKnowledge,
   canCreateKnowledge,
@@ -7,10 +8,21 @@ import {
   canDeleteKnowledgeItem,
   canEditKnowledgeItem,
   canLockKnowledgeComments,
+  canReorderPinnedKnowledge,
   canViewKnowledgeItem,
 } from "../src/lib/knowledgePermissions.ts"
+import {
+  computeNextPinOrder,
+  reorderIdsByDrag,
+  sortPinnedKnowledgeItems,
+} from "../src/lib/knowledgeOrder.ts"
 import { parseHashRoute } from "../src/lib/postLoginRouting.ts"
+import { normalizeDriveImageUrl } from "../src/lib/driveImageUrl.ts"
 import { normalizeNavOrderConfig, normalizeRoleNavConfig } from "../src/config/navVisibilityConfig.ts"
+import {
+  analyzeDocumentForBeautify,
+  beautifyDocumentLocal,
+} from "../src/components/knowledge/docBeautifier.ts"
 
 const admin = { role: "Admin", teamsEmail: "admin@mbbank.com.vn" }
 const owner = { role: "Design Owner", teamsEmail: "owner@mbbank.com.vn" }
@@ -110,3 +122,233 @@ const rendererSource = readFileSync(new URL("../src/components/knowledge/Knowled
 assert.match(rendererSource, /export function extractTocHeadings/)
 assert.match(rendererSource, /mermaid[\s\S]*?\.render/)
 console.log("✓ KnowledgeDocRenderer exports TOC extractor and Mermaid support")
+
+// 7. Knowledge Hub image upload & Drive URL normalization contract
+assert.equal(
+  normalizeDriveImageUrl("https://drive.google.com/file/d/abc123XYZ/view?usp=sharing"),
+  "https://drive.google.com/thumbnail?id=abc123XYZ&sz=w1600",
+)
+assert.equal(
+  normalizeDriveImageUrl("https://drive.google.com/open?id=abc123XYZ"),
+  "https://drive.google.com/thumbnail?id=abc123XYZ&sz=w1600",
+)
+assert.equal(
+  normalizeDriveImageUrl("https://drive.google.com/thumbnail?id=abc123XYZ&sz=w1200"),
+  "https://drive.google.com/thumbnail?id=abc123XYZ&sz=w1200",
+)
+assert.equal(
+  normalizeDriveImageUrl("https://images.unsplash.com/photo-123"),
+  "https://images.unsplash.com/photo-123",
+)
+assert.equal(normalizeDriveImageUrl("blob:http://localhost:5173/123"), "blob:http://localhost:5173/123")
+assert.equal(normalizeDriveImageUrl("data:image/png;base64,AAA"), "data:image/png;base64,AAA")
+
+assert.match(backendSource, /"06_Knowledge"/)
+assert.match(backendSource, /getKnowledgeHubFolders_\(\)\.mediaFolder/)
+
+const sheetServiceSource = readFileSync(new URL("../src/services/googleSheetService.ts", import.meta.url), "utf8")
+assert.match(sheetServiceSource, /"UX_Knowledge_Hub":\s*"06_Knowledge"/)
+
+const docEditorSource = readFileSync(new URL("../src/components/knowledge/KnowledgeDocEditor.tsx", import.meta.url), "utf8")
+assert.ok(
+  docEditorSource.indexOf("res?.thumbnailUrl") !== -1 &&
+    docEditorSource.indexOf("res?.fileUrl") !== -1 &&
+    docEditorSource.indexOf("res?.thumbnailUrl") < docEditorSource.indexOf("res?.fileUrl"),
+  "KnowledgeDocEditor must prioritize thumbnailUrl over fileUrl",
+)
+console.log("✓ Knowledge Hub image upload (06_Knowledge/media) & Drive URL normalization passed")
+
+// 8. Title-based Knowledge Hub JSON file naming contract
+assert.match(backendSource, /function sanitizeKnowledgeArticleTitle_/)
+assert.match(backendSource, /function buildKnowledgeArticleFileName_/)
+assert.match(backendSource, /function findKnowledgeArticleFile_/)
+assert.match(backendSource, /existingFile\.setName\(desiredFileName\)/)
+
+const fnMatch = backendSource.match(
+  /function sanitizeKnowledgeArticleTitle_[\s\S]*?^function findKnowledgeArticleFile_/m,
+)
+assert.ok(fnMatch, "Could not extract title filename helpers from GAS backend")
+const helperCode = fnMatch[0].replace(/\nfunction findKnowledgeArticleFile_$/, "")
+const sandbox = {}
+vm.runInNewContext(helperCode, sandbox)
+
+const makeMockFolder = (existingFilesByName) => ({
+  getFilesByName(name) {
+    const list = (existingFilesByName[name] || []).slice()
+    let idx = 0
+    return {
+      hasNext: () => idx < list.length,
+      next: () => list[idx++],
+    }
+  },
+})
+
+assert.equal(
+  sandbox.buildKnowledgeArticleFileName_(
+    makeMockFolder({}),
+    "NGUYÊN TẮC LÀM VIỆC",
+    "kb-doc-1796986903967",
+    "",
+  ),
+  "NGUYÊN TẮC LÀM VIỆC.json",
+)
+assert.equal(
+  sandbox.buildKnowledgeArticleFileName_(
+    makeMockFolder({}),
+    "Quy trình UX / UI: v2?",
+    "kb-doc-123",
+    "",
+  ),
+  "Quy trình UX UI v2.json",
+)
+assert.equal(
+  sandbox.buildKnowledgeArticleFileName_(
+    makeMockFolder({ "NGUYÊN TẮC LÀM VIỆC.json": [{ getId: () => "drive-other" }] }),
+    "NGUYÊN TẮC LÀM VIỆC",
+    "kb-doc-1796986903967",
+    "drive-mine",
+  ),
+  "NGUYÊN TẮC LÀM VIỆC (903967).json",
+)
+assert.equal(
+  sandbox.buildKnowledgeArticleFileName_(
+    makeMockFolder({ "NGUYÊN TẮC LÀM VIỆC.json": [{ getId: () => "drive-mine" }] }),
+    "NGUYÊN TẮC LÀM VIỆC",
+    "kb-doc-1796986903967",
+    "drive-mine",
+  ),
+  "NGUYÊN TẮC LÀM VIỆC.json",
+)
+assert.equal(
+  sandbox.buildKnowledgeArticleFileName_(makeMockFolder({}), "", "kb-doc-123", ""),
+  "kb-doc-123.json",
+)
+assert.equal(
+  sandbox.buildKnowledgeArticleFileName_(makeMockFolder({}), "_index", "kb-doc-123", ""),
+  "kb-doc-123.json",
+)
+console.log("✓ Title-based Knowledge Hub JSON file naming passed")
+
+// 9. Optimistic Knowledge Hub mutations (instant Pin/Save/Delete + stale-response guard)
+const knowledgeServiceSource = readFileSync(new URL("../src/services/knowledgeService.ts", import.meta.url), "utf8")
+assert.match(knowledgeServiceSource, /pendingMetaPatches/)
+assert.match(knowledgeServiceSource, /applyPendingMutationsToList/)
+assert.match(knowledgeServiceSource, /patchLocalKnowledgeMeta/)
+assert.match(knowledgeServiceSource, /options\?\.onOptimistic\?\.\(optimisticMeta\)/)
+assert.match(
+  knowledgeServiceSource,
+  /const basePayload = cachedFull \? \{ \.\.\.cachedFull \} : \{ \.\.\.itemMeta \}[\s\S]*?pinnedAt: pinned \? nextPinnedAt : ""/,
+)
+
+const knowledgePageSource = readFileSync(new URL("../src/pages/KnowledgePage.tsx", import.meta.url), "utf8")
+assert.match(knowledgePageSource, /pinSeqRef/)
+assert.match(knowledgePageSource, /toggleKnowledgeItemPin\(target, nextPinned, \{[\s\S]*?onOptimistic:/)
+assert.match(backendSource, /if \(incoming\.pinned === false \|\| !toSave\.pinned\)\s*\{\s*delete toSave\.pinnedAt;/)
+console.log("✓ Optimistic Knowledge Hub mutations & pinnedAt cleanup contract passed")
+
+// 10. Admin press-and-hold reorder for pinned articles
+assert.equal(canReorderPinnedKnowledge("Admin"), true)
+assert.equal(canReorderPinnedKnowledge("Design Owner"), false)
+assert.equal(canReorderPinnedKnowledge("Designer"), false)
+assert.equal(canReorderPinnedKnowledge("PO"), false)
+assert.equal(canReorderPinnedKnowledge("Business"), false)
+
+const sortedPinned = sortPinnedKnowledgeItems([
+  { id: "legacy-older", pinnedAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-01T00:00:00Z" },
+  { id: "second", pinnedOrder: 1, pinnedAt: "2026-12-10T00:00:00Z", updatedAt: "2026-12-10T00:00:00Z" },
+  { id: "first", pinnedOrder: 0, pinnedAt: "2026-12-05T00:00:00Z", updatedAt: "2026-12-05T00:00:00Z" },
+  { id: "legacy-newer", pinnedAt: "2026-12-11T00:00:00Z", updatedAt: "2026-12-11T00:00:00Z" },
+])
+assert.deepEqual(
+  sortedPinned.map((x) => x.id),
+  ["first", "second", "legacy-newer", "legacy-older"],
+)
+
+assert.deepEqual(reorderIdsByDrag(["a", "b", "c"], "c", "a"), ["c", "a", "b"])
+assert.deepEqual(reorderIdsByDrag(["a", "b", "c"], "a", "c"), ["b", "c", "a"])
+assert.equal(
+  computeNextPinOrder([
+    { pinned: true, pinnedOrder: 2 },
+    { pinned: true, pinnedOrder: 0 },
+    { pinned: false, pinnedOrder: -5 },
+  ]),
+  -1,
+)
+assert.equal(computeNextPinOrder([{ pinned: true }]), 0)
+
+assert.match(backendSource, /action === "reorder_pinned_knowledge"/)
+assert.match(backendSource, /function handleReorderPinnedKnowledge/)
+assert.match(backendSource, /String\(user\.role \|\| ""\) !== "Admin"/)
+assert.match(backendSource, /delete toSave\.pinnedOrder;/)
+console.log("✓ Admin hold-to-drag pinned article reordering contract passed")
+
+// 10. Auto-detect & beautify engine (docBeautifier.ts)
+const rawDraftContent = [
+  "1. Bối cảnh dự án",
+  "Tài liệu tổng hợp quy chuẩn Design System và bộ token màu sắc cho Figma component library của team.",
+  "",
+  "NGUYÊN TẮC ÁP DỤNG",
+  "• Màu chính: Dùng token primary-500 cho CTA chính",
+  "• Khoảng cách: Tuân thủ hệ 4px",
+  "☐ Kiểm tra contrast trước khi handoff",
+  "☑ Cập nhật component Figma",
+  "",
+  "Lưu ý: Không dùng màu hardcode trong giao diện mới.",
+  "Cảnh báo: Sai token sẽ làm lệch theme Dark/Light.",
+  "Mẹo: Dùng plugin Tokens Studio để đồng bộ nhanh.",
+  "",
+  "Thành phần\tTrạng thái",
+  "Button\tHoàn thành",
+  "",
+  '{"theme":"light","radius":12}',
+  "",
+  "```ts",
+  "1. Giữ nguyên code block",
+  "Lưu ý: Không chuyển thành callout",
+  "```",
+].join("\n")
+
+const beautifyInput = {
+  title: "Chuẩn Design System Token",
+  summary: "",
+  content: rawDraftContent,
+  category: "Khác",
+  tags: [],
+}
+
+const analysisResult = analyzeDocumentForBeautify(beautifyInput)
+assert.ok(analysisResult.score < 85, "Raw messy doc should have score < 85")
+assert.ok(analysisResult.suggestions.some((s) => s.id === "headings"))
+assert.ok(analysisResult.suggestions.some((s) => s.id === "callouts"))
+assert.ok(analysisResult.suggestions.some((s) => s.id === "lists"))
+assert.ok(analysisResult.suggestions.some((s) => s.id === "key_values"))
+assert.ok(analysisResult.suggestions.some((s) => s.id === "tables_code"))
+assert.ok(analysisResult.suggestions.some((s) => s.id === "summary"))
+assert.equal(analysisResult.suggestedCategory, "Design System")
+assert.ok(analysisResult.suggestedTags.length > 0)
+
+const beautified = beautifyDocumentLocal(beautifyInput)
+assert.match(beautified.content, /^## 1\. Bối cảnh dự án/m)
+assert.match(beautified.content, /^## NGUYÊN TẮC ÁP DỤNG/m)
+assert.match(beautified.content, /^- \*\*Màu chính:\*\* Dùng token primary-500/m)
+assert.match(beautified.content, /^- \[ \] Kiểm tra contrast trước khi handoff/m)
+assert.match(beautified.content, /^- \[x\] Cập nhật component Figma/m)
+assert.match(beautified.content, /> \[!NOTE\]\n> Không dùng màu hardcode/)
+assert.match(beautified.content, /> \[!WARNING\]\n> Sai token sẽ làm lệch/)
+assert.match(beautified.content, /> \[!TIP\]\n> Dùng plugin Tokens Studio/)
+assert.match(beautified.content, /\| Thành phần \| Trạng thái \|/)
+assert.match(beautified.content, /```json\n\{\n  "theme": "light"/)
+assert.match(
+  beautified.content,
+  /```ts\n1\. Giữ nguyên code block\nLưu ý: Không chuyển thành callout\n```/,
+)
+assert.ok(beautified.summary.length > 20)
+assert.equal(beautified.category, "Design System")
+assert.ok(beautified.tags.length > 0)
+
+// Single-rule application should only apply callouts
+const calloutsOnly = beautifyDocumentLocal(beautifyInput, ["callouts"])
+assert.match(calloutsOnly.content, /> \[!NOTE\]/)
+assert.doesNotMatch(calloutsOnly.content, /^## 1\. Bối cảnh dự án/m)
+assert.equal(calloutsOnly.summary, "")
+console.log("✓ Doc beautifier auto-detect, transform & code-block preservation passed")
