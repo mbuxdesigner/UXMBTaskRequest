@@ -54,6 +54,7 @@ import { IconTile } from "@/components/reui/icon-tile"
 import { Button } from "@/components/ui/button"
 import { Dialog } from "@/components/ui/dialog"
 import { toast } from "@/components/ui/toast"
+import { easings, springs, staggerContainerVariants } from "@/lib/motion"
 import { cn } from "@/lib/utils"
 
 function formatRelativeDate(iso: string): string {
@@ -343,459 +344,539 @@ export default function KnowledgePage() {
     toast.success(nextPinned ? "Đã ghim bài viết lên đầu trang" : "Đã bỏ ghim bài viết")
   }
 
-  // ─── DETAIL / EDITOR VIEW ───────────────────────────────────────────────────
-  if (activeItem) {
-    const canEdit = canEditKnowledgeItem(session, activeItem)
-    const canDelete = canDeleteKnowledgeItem(session, activeItem)
-    const canManageVis = canManageKnowledgeVisibility(session, activeItem)
+  const viewKey = !activeItem
+    ? "library"
+    : isEditing && activeItem.type === "doc"
+      ? `doc-editor-${activeItem.id}`
+      : isEditing && activeItem.type === "canvas"
+        ? `canvas-editor-${activeItem.id}`
+        : `detail-${activeItem.id}`
 
-    if (isEditing && activeItem.type === "doc") {
-      return (
-        <div className="w-full space-y-5">
-          <KnowledgeDocEditor
-            initialItem={activeItem}
-            onCancel={() => {
-              if (!items.some((m) => m.id === activeItem.id)) {
-                setActiveItem(null)
-                setHashItemId(null)
-              } else {
-                setIsEditing(false)
-              }
-            }}
-            onSave={handleSaveItem}
-          />
-        </div>
-      )
-    }
+  const canEdit = activeItem ? canEditKnowledgeItem(session, activeItem) : false
+  const canDelete = activeItem ? canDeleteKnowledgeItem(session, activeItem) : false
+  const canManageVis = activeItem ? canManageKnowledgeVisibility(session, activeItem) : false
 
-    if (isEditing && activeItem.type === "canvas") {
-      return (
-        <div className="w-full space-y-5">
-          <KnowledgeCanvasEditor
-            initialItem={activeItem}
-            readOnly={false}
-            onCancel={() => {
-              if (!items.some((m) => m.id === activeItem.id)) {
-                setActiveItem(null)
-                setHashItemId(null)
-              } else {
-                setIsEditing(false)
-              }
-            }}
-            onSave={handleSaveItem}
-          />
-        </div>
-      )
-    }
-
-    return (
-      <div className="w-full">
-        <KnowledgeDetailView
-          item={activeItem}
-          allVisibleItems={visibleItems}
-          session={session}
-          canEdit={canEdit}
-          canDelete={canDelete}
-          canManageVis={canManageVis}
-          canPin={canPinKnowledgeItem(session, activeItem)}
-          formattedDate={formatRelativeDate(activeItem.updatedAt)}
-          formatDate={formatRelativeDate}
-          onBack={() => {
-            setActiveItem(null)
-            setIsEditing(false)
-            setHashItemId(null)
-          }}
-          onOpenRelated={(id) => {
-            void openItemById(id)
-            window.scrollTo({ top: 0, behavior: "smooth" })
-          }}
-          onSelectTag={(tag) => {
-            setActiveItem(null)
-            setIsEditing(false)
-            setHashItemId(null)
-            setSearchQuery("")
-            setSelectedTypes([])
-            setSelectedScopes([])
-            setSelectedCategories([])
-            setSelectedTags([tag])
-          }}
-          onCopyLink={() => handleCopyLink(activeItem.id)}
-          onTogglePin={() => void handleTogglePin(activeItem)}
-          onEdit={() => setIsEditing(true)}
-          onRequestDelete={() => setDeleteTargetItem(activeItem)}
-          onUpdateVisibility={async (v, roles) => {
-            const updated: KnowledgeItem = {
-              ...activeItem,
-              visibility: v,
-              allowedRoles: v === "custom" ? roles : undefined,
-            }
-            const res = await saveKnowledgeItemToCloud(updated)
-            if (res.success) {
-              setActiveItem(res.item)
-              setItems(getCachedKnowledgeIndex(session))
-              toast.success("Đã cập nhật chế độ xem")
-            }
-          }}
-          onAddComment={async (content) => {
-            if (!session) return
-            const res = await addKnowledgeComment(activeItem.id, content, session)
-            if (res.success && res.item) {
-              setActiveItem(res.item)
-              setItems(getCachedKnowledgeIndex(session))
-            } else {
-              toast.error("Không thể gửi bình luận", res.message)
-            }
-          }}
-          onDeleteComment={async (cmtId) => {
-            const res = await deleteKnowledgeComment(activeItem.id, cmtId)
-            if (res.success && res.item) {
-              setActiveItem(res.item)
-              setItems(getCachedKnowledgeIndex(session))
-            } else {
-              toast.error("Không thể xóa bình luận", res.message)
-            }
-          }}
-          onToggleCommentsLock={async (locked) => {
-            const res = await toggleKnowledgeCommentsLock(activeItem.id, locked)
-            if (res.success && res.item) {
-              setActiveItem(res.item)
-              setItems(getCachedKnowledgeIndex(session))
-              toast.success(locked ? "Đã khóa bình luận" : "Đã mở lại bình luận")
-            } else {
-              toast.error("Không thể cập nhật", res.message)
-            }
-          }}
-        />
-
-        {/* Popup xác nhận xóa chuẩn ReUI Alert Dialog */}
-        <Dialog
-          open={Boolean(deleteTargetItem)}
-          onClose={() => {
-            if (!isDeleting) setDeleteTargetItem(null)
-          }}
-          size="sm"
-          className="rounded-2xl max-w-[420px] border-slate-200/90 shadow-2xl"
-        >
-          <div className="p-6 text-center flex flex-col items-center">
-            <div className="mb-4">
-              <IconTile size="lg" variant="rose" className="rounded-2xl shadow-xs">
-                <Trash2 className="h-6 w-6 text-rose-600" />
-              </IconTile>
-            </div>
-            <h3 className="text-lg font-bold text-slate-900 tracking-tight">
-              Xóa tài liệu này?
-            </h3>
-            <p className="mt-2 text-xs sm:text-sm text-slate-500 leading-relaxed">
-              Bạn có chắc chắn muốn xóa{" "}
-              <strong className="font-semibold text-slate-800">
-                "{deleteTargetItem?.title}"
-              </strong>{" "}
-              khỏi Knowledge Hub? Nếu bài viết đang đồng bộ với AI Chats, dữ liệu tham khảo cũng sẽ được gỡ bỏ.
-            </p>
-            <div className="mt-6 w-full flex flex-col sm:flex-row gap-2.5">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={isDeleting}
-                onClick={() => setDeleteTargetItem(null)}
-                className="flex-1 h-10 rounded-xl font-semibold text-sm border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer"
-              >
-                Hủy
-              </Button>
-              <Button
-                type="button"
-                disabled={isDeleting}
-                onClick={() => {
-                  if (deleteTargetItem) void handleDeleteItem(deleteTargetItem)
-                }}
-                className="flex-1 h-10 rounded-xl font-semibold text-sm bg-rose-600 hover:bg-rose-700 text-white shadow-xs cursor-pointer gap-1.5"
-              >
-                <Trash2 className="h-4 w-4" />
-                <span>{isDeleting ? "Đang xóa..." : "Xóa bài viết"}</span>
-              </Button>
-            </div>
-          </div>
-        </Dialog>
-      </div>
-    )
-  }
-
-  // ─── LIBRARY VIEW (UNIFIED SEARCH + FILTER + REUI BLOG-2 CARDS) ────────────
   return (
-    <div className="w-full space-y-6">
-      <PageHeader
-        breadcrumb={{ parent: "MBBank UX Platform", current: "Knowledge Hub" }}
-        title="Knowledge Hub"
-        subtitle="Everything we know. Everything we learn."
-        actions={
-          <div className="flex items-center gap-2">
+    <>
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={viewKey}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ duration: 0.18, ease: easings.easeOutCubic }}
+          className="w-full"
+        >
+          {activeItem && isEditing && activeItem.type === "doc" ? (
+            <div className="w-full space-y-5">
+              <KnowledgeDocEditor
+                initialItem={activeItem}
+                onCancel={() => {
+                  if (!items.some((m) => m.id === activeItem.id)) {
+                    setActiveItem(null)
+                    setHashItemId(null)
+                  } else {
+                    setIsEditing(false)
+                  }
+                }}
+                onSave={handleSaveItem}
+              />
+            </div>
+          ) : activeItem && isEditing && activeItem.type === "canvas" ? (
+            <div className="w-full space-y-5">
+              <KnowledgeCanvasEditor
+                initialItem={activeItem}
+                readOnly={false}
+                onCancel={() => {
+                  if (!items.some((m) => m.id === activeItem.id)) {
+                    setActiveItem(null)
+                    setHashItemId(null)
+                  } else {
+                    setIsEditing(false)
+                  }
+                }}
+                onSave={handleSaveItem}
+              />
+            </div>
+          ) : activeItem ? (
+            <div className="w-full">
+              <KnowledgeDetailView
+                item={activeItem}
+                allVisibleItems={visibleItems}
+                session={session}
+                canEdit={canEdit}
+                canDelete={canDelete}
+                canManageVis={canManageVis}
+                canPin={canPinKnowledgeItem(session, activeItem)}
+                formattedDate={formatRelativeDate(activeItem.updatedAt)}
+                formatDate={formatRelativeDate}
+                onBack={() => {
+                  setActiveItem(null)
+                  setIsEditing(false)
+                  setHashItemId(null)
+                }}
+                onOpenRelated={(id) => {
+                  void openItemById(id)
+                  window.scrollTo({ top: 0, behavior: "smooth" })
+                }}
+                onSelectTag={(tag) => {
+                  setActiveItem(null)
+                  setIsEditing(false)
+                  setHashItemId(null)
+                  setSearchQuery("")
+                  setSelectedTypes([])
+                  setSelectedScopes([])
+                  setSelectedCategories([])
+                  setSelectedTags([tag])
+                }}
+                onCopyLink={() => handleCopyLink(activeItem.id)}
+                onTogglePin={() => void handleTogglePin(activeItem)}
+                onEdit={() => setIsEditing(true)}
+                onRequestDelete={() => setDeleteTargetItem(activeItem)}
+                onUpdateVisibility={async (v, roles) => {
+                  const updated: KnowledgeItem = {
+                    ...activeItem,
+                    visibility: v,
+                    allowedRoles: v === "custom" ? roles : undefined,
+                  }
+                  const res = await saveKnowledgeItemToCloud(updated)
+                  if (res.success) {
+                    setActiveItem(res.item)
+                    setItems(getCachedKnowledgeIndex(session))
+                    toast.success("Đã cập nhật chế độ xem")
+                  }
+                }}
+                onAddComment={async (content) => {
+                  if (!session) return
+                  const res = await addKnowledgeComment(activeItem.id, content, session)
+                  if (res.success && res.item) {
+                    setActiveItem(res.item)
+                    setItems(getCachedKnowledgeIndex(session))
+                  } else {
+                    toast.error("Không thể gửi bình luận", res.message)
+                  }
+                }}
+                onDeleteComment={async (cmtId) => {
+                  const res = await deleteKnowledgeComment(activeItem.id, cmtId)
+                  if (res.success && res.item) {
+                    setActiveItem(res.item)
+                    setItems(getCachedKnowledgeIndex(session))
+                  } else {
+                    toast.error("Không thể xóa bình luận", res.message)
+                  }
+                }}
+                onToggleCommentsLock={async (locked) => {
+                  const res = await toggleKnowledgeCommentsLock(activeItem.id, locked)
+                  if (res.success && res.item) {
+                    setActiveItem(res.item)
+                    setItems(getCachedKnowledgeIndex(session))
+                    toast.success(locked ? "Đã khóa bình luận" : "Đã mở lại bình luận")
+                  } else {
+                    toast.error("Không thể cập nhật", res.message)
+                  }
+                }}
+              />
+            </div>
+          ) : (
+            <div className="w-full space-y-6">
+              <PageHeader
+                breadcrumb={{ parent: "MBBank UX Platform", current: "Knowledge Hub" }}
+                title="Knowledge Hub"
+                subtitle="Everything we know. Everything we learn."
+                actions={
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      tactile
+                      onClick={() => refreshIndex(true)}
+                      disabled={isRefreshing}
+                      className="h-9 rounded-lg border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                    >
+                      <RefreshCw className={cn("h-3.5 w-3.5 text-slate-500", isRefreshing && "animate-spin text-slate-900")} />
+                      <span>{isRefreshing ? "Đang làm mới..." : "Làm mới"}</span>
+                    </Button>
+
+                    {canCreate && (
+                      <div className="relative" ref={createMenuRef}>
+                        <Button
+                          type="button"
+                          size="sm"
+                          tactile
+                          onClick={() => setCreateMenuOpen((v) => !v)}
+                          className="h-9 gap-1.5 rounded-lg bg-slate-900 text-white hover:bg-slate-800 text-xs font-semibold shadow-2xs cursor-pointer"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>Tạo mới</span>
+                          <ChevronDown
+                            className={cn(
+                              "h-3.5 w-3.5 opacity-80 transition-transform duration-200",
+                              createMenuOpen && "rotate-180",
+                            )}
+                          />
+                        </Button>
+                        <AnimatePresence>
+                          {createMenuOpen && (
+                            <motion.div
+                              initial={{ opacity: 0, scale: 0.95, y: -6 }}
+                              animate={{ opacity: 1, scale: 1, y: 0 }}
+                              exit={{ opacity: 0, scale: 0.95, y: -6 }}
+                              transition={springs.popover}
+                              style={{ transformOrigin: "top right" }}
+                              className="absolute right-0 mt-1.5 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg z-30"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => handleStartCreate("doc")}
+                                className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-800 hover:bg-slate-100 cursor-pointer transition-colors"
+                              >
+                                <FileText className="h-4 w-4 text-blue-600 shrink-0" />
+                                <div>
+                                  <p className="font-semibold">Tài liệu (Doc)</p>
+                                  <p className="text-[11px] text-slate-500">Markdown, bảng, Mermaid</p>
+                                </div>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleStartCreate("canvas")}
+                                className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-800 hover:bg-slate-100 cursor-pointer transition-colors"
+                              >
+                                <GitBranch className="h-4 w-4 text-violet-600 shrink-0" />
+                                <div>
+                                  <p className="font-semibold">Canvas Flow</p>
+                                  <p className="text-[11px] text-slate-500">Kéo-thả sơ đồ luồng</p>
+                                </div>
+                              </button>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </div>
+                    )}
+                  </div>
+                }
+              />
+
+              {/* Toolbar (Search + Filter Popover directly on page) */}
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between relative z-20">
+                <div className="relative flex items-center rounded-lg border border-slate-200/90 bg-white shadow-2xs hover:border-slate-300 focus-within:border-slate-400 focus-within:ring-2 focus-within:ring-slate-900/5 h-8 w-full min-w-0 sm:max-w-xs focus-within:sm:max-w-sm transition-all duration-200">
+                  <div className="flex items-center justify-center pl-3 text-slate-400">
+                    <Search className="size-3.5" />
+                  </div>
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Tìm tài liệu, tag, tác giả..."
+                    className="h-8 w-full border-0 bg-transparent px-2.5 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                  />
+                  <AnimatePresence>
+                    {searchQuery && (
+                      <motion.button
+                        type="button"
+                        initial={{ opacity: 0, scale: 0.7 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.7 }}
+                        onClick={() => setSearchQuery("")}
+                        className="mr-2 text-slate-400 hover:text-slate-600 cursor-pointer p-0.5"
+                        title="Xóa tìm kiếm"
+                      >
+                        <X className="size-3.5" />
+                      </motion.button>
+                    )}
+                  </AnimatePresence>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+                  <KnowledgeFilterPopover
+                    items={visibleItems}
+                    userEmails={userEmails}
+                    canCreate={canCreate}
+                    selectedTypes={selectedTypes}
+                    selectedScopes={selectedScopes}
+                    selectedCategories={selectedCategories}
+                    selectedTags={selectedTags}
+                    onTypesChange={setSelectedTypes}
+                    onScopesChange={setSelectedScopes}
+                    onCategoriesChange={setSelectedCategories}
+                    onTagsChange={setSelectedTags}
+                    onClearAll={clearPopoverFilters}
+                  />
+                </div>
+              </div>
+
+              {/* Active Filter Chips (only when filtered) */}
+              <AnimatePresence>
+                {activeFilterCount > 0 && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={springs.snappy}
+                    className="flex flex-wrap items-center gap-1.5 text-[11px]"
+                  >
+                    <span className="text-slate-400 font-medium mr-1">Đang lọc:</span>
+                    <AnimatePresence mode="popLayout">
+                      {selectedTypes.map((type) => (
+                        <motion.span
+                          key={`chip-type-${type}`}
+                          layout
+                          initial={{ opacity: 0, scale: 0.85 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0, scale: 0.85 }}
+                          transition={springs.snappy}
+                          className="inline-flex items-center gap-1 rounded-md bg-white border border-slate-200/80 px-2 py-0.5 font-medium text-slate-700 shadow-2xs"
+                        >
+                          <span>{TYPE_BADGE_META[type].label}</span>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedTypes((prev) => prev.filter((t) => t !== type))}
+                            className="text-slate-400 hover:text-slate-800 cursor-pointer"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </motion.span>
+                      ))}
+                      {selectedScopes.map((scope) => (
+                        <motion.span
+                          key={`chip-scope-${scope}`}
+                          layout
+                          initial={{ opacity: 0, scale: 0.85 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0, scale: 0.85 }}
+                          transition={springs.snappy}
+                          className="inline-flex items-center gap-1 rounded-md bg-white border border-slate-200/80 px-2 py-0.5 font-medium text-slate-700 shadow-2xs"
+                        >
+                          <span>{KNOWLEDGE_SCOPE_LABELS[scope]}</span>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedScopes((prev) => prev.filter((s) => s !== scope))}
+                            className="text-slate-400 hover:text-slate-800 cursor-pointer"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </motion.span>
+                      ))}
+                      {selectedCategories.map((cat) => (
+                        <motion.span
+                          key={`chip-cat-${cat}`}
+                          layout
+                          initial={{ opacity: 0, scale: 0.85 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0, scale: 0.85 }}
+                          transition={springs.snappy}
+                          className="inline-flex items-center gap-1 rounded-md bg-white border border-slate-200/80 px-2 py-0.5 font-medium text-slate-700 shadow-2xs"
+                        >
+                          <span>{cat}</span>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedCategories((prev) => prev.filter((c) => c !== cat))}
+                            className="text-slate-400 hover:text-slate-800 cursor-pointer"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </motion.span>
+                      ))}
+                      {selectedTags.map((tag) => (
+                        <motion.span
+                          key={`chip-tag-${tag}`}
+                          layout
+                          initial={{ opacity: 0, scale: 0.85 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0, scale: 0.85 }}
+                          transition={springs.snappy}
+                          className="inline-flex items-center gap-1 rounded-md bg-violet-50 border border-violet-200/80 px-2 py-0.5 font-medium text-violet-700 shadow-2xs"
+                        >
+                          <span>#{tag}</span>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedTags((prev) => prev.filter((t) => t !== tag))}
+                            className="text-violet-400 hover:text-violet-800 cursor-pointer"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </motion.span>
+                      ))}
+                    </AnimatePresence>
+                    <button
+                      type="button"
+                      onClick={clearPopoverFilters}
+                      className="text-blue-600 hover:text-blue-700 font-semibold ml-1 cursor-pointer"
+                    >
+                      Xóa bộ lọc
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Content Body */}
+              {filteredItems.length === 0 ? (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.98 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={springs.gentle}
+                  className="rounded-2xl border border-slate-200/80 bg-white p-6"
+                >
+                  <EmptyState
+                    title="Chưa có nội dung phù hợp"
+                    description="Thử thay đổi từ khóa tìm kiếm, bộ lọc hoặc tạo mới tài liệu / Canvas Flow đầu tiên."
+                    primaryAction={
+                      canCreate
+                        ? {
+                            label: "Tạo tài liệu mới",
+                            onClick: () => handleStartCreate("doc"),
+                            icon: <Plus className="w-4 h-4" />,
+                          }
+                        : undefined
+                    }
+                    secondaryAction={
+                      activeFilterCount > 0 || searchQuery
+                        ? {
+                            label: "Xóa bộ lọc",
+                            onClick: clearAllFilters,
+                          }
+                        : undefined
+                    }
+                  />
+                </motion.div>
+              ) : (
+                <div className="space-y-8">
+                  <AnimatePresence initial={false}>
+                    {pinnedItems.length > 0 && (
+                      <motion.section
+                        key="pinned-section"
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -8 }}
+                        transition={springs.gentle}
+                        aria-labelledby="knowledge-pinned-heading"
+                        className="space-y-3.5"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-amber-100 text-amber-700 border border-amber-200/80">
+                            <Pin className="h-3.5 w-3.5" />
+                          </span>
+                          <h2
+                            id="knowledge-pinned-heading"
+                            className="text-sm font-bold text-slate-900 tracking-tight"
+                          >
+                            Bài viết đã ghim
+                          </h2>
+                          <span className="rounded-full bg-amber-100/80 px-2 py-0.5 text-[11px] font-semibold text-amber-800 tabular-nums">
+                            {pinnedItems.length}
+                          </span>
+                        </div>
+
+                        <motion.div
+                          layout
+                          variants={staggerContainerVariants}
+                          initial="hidden"
+                          animate="visible"
+                          className="grid grid-cols-1 sm:grid-cols-[repeat(auto-fill,minmax(250px,296px))] gap-4 sm:gap-5"
+                        >
+                          {pinnedItems.map((item) => (
+                            <KnowledgeEditorialCard
+                              key={item.id}
+                              item={item}
+                              coverSrc={getDefaultKnowledgeCover(item)}
+                              formattedDate={formatRelativeDate(item.updatedAt)}
+                              onOpen={() => openItemById(item.id)}
+                              canPin={canPinKnowledgeItem(session, item)}
+                              onTogglePin={() => void handleTogglePin(item)}
+                            />
+                          ))}
+                        </motion.div>
+                      </motion.section>
+                    )}
+                  </AnimatePresence>
+
+                  {regularItems.length > 0 && (
+                    <section className="space-y-3.5">
+                      {pinnedItems.length > 0 && (
+                        <div className="flex items-center gap-3 pt-1">
+                          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                            Tất cả nội dung ({regularItems.length})
+                          </h2>
+                          <div className="h-px flex-1 bg-slate-200/70" />
+                        </div>
+                      )}
+                      <motion.div
+                        layout
+                        variants={staggerContainerVariants}
+                        initial="hidden"
+                        animate="visible"
+                        className="grid grid-cols-1 sm:grid-cols-[repeat(auto-fill,minmax(250px,296px))] gap-4 sm:gap-5"
+                      >
+                        {regularItems.map((item) => (
+                          <KnowledgeEditorialCard
+                            key={item.id}
+                            item={item}
+                            coverSrc={getDefaultKnowledgeCover(item)}
+                            formattedDate={formatRelativeDate(item.updatedAt)}
+                            onOpen={() => openItemById(item.id)}
+                            canPin={canPinKnowledgeItem(session, item)}
+                            onTogglePin={() => void handleTogglePin(item)}
+                          />
+                        ))}
+                      </motion.div>
+                    </section>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </motion.div>
+      </AnimatePresence>
+
+      {/* Popup xác nhận xóa chuẩn ReUI Alert Dialog */}
+      <Dialog
+        open={Boolean(deleteTargetItem)}
+        onClose={() => {
+          if (!isDeleting) setDeleteTargetItem(null)
+        }}
+        size="sm"
+        className="rounded-2xl max-w-[420px] border-slate-200/90 shadow-2xl"
+      >
+        <div className="p-6 text-center flex flex-col items-center">
+          <div className="mb-4">
+            <IconTile size="lg" variant="rose" className="rounded-2xl shadow-xs">
+              <Trash2 className="h-6 w-6 text-rose-600" />
+            </IconTile>
+          </div>
+          <h3 className="text-lg font-bold text-slate-900 tracking-tight">
+            Xóa tài liệu này?
+          </h3>
+          <p className="mt-2 text-xs sm:text-sm text-slate-500 leading-relaxed">
+            Bạn có chắc chắn muốn xóa{" "}
+            <strong className="font-semibold text-slate-800">
+              "{deleteTargetItem?.title}"
+            </strong>{" "}
+            khỏi Knowledge Hub? Nếu bài viết đang đồng bộ với AI Chats, dữ liệu tham khảo cũng sẽ được gỡ bỏ.
+          </p>
+          <div className="mt-6 w-full flex flex-col sm:flex-row gap-2.5">
             <Button
               type="button"
               variant="outline"
-              size="sm"
-              tactile
-              onClick={() => refreshIndex(true)}
-              disabled={isRefreshing}
-              className="h-9 rounded-lg border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+              disabled={isDeleting}
+              onClick={() => setDeleteTargetItem(null)}
+              className="flex-1 h-10 rounded-xl font-semibold text-sm border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer"
             >
-              <RefreshCw className={cn("h-3.5 w-3.5 text-slate-500", isRefreshing && "animate-spin text-slate-900")} />
-              <span>{isRefreshing ? "Đang làm mới..." : "Làm mới"}</span>
+              Hủy
             </Button>
-
-            {canCreate && (
-              <div className="relative" ref={createMenuRef}>
-                <Button
-                  type="button"
-                  size="sm"
-                  tactile
-                  onClick={() => setCreateMenuOpen((v) => !v)}
-                  className="h-9 gap-1.5 rounded-lg bg-slate-900 text-white hover:bg-slate-800 text-xs font-semibold shadow-2xs cursor-pointer"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>Tạo mới</span>
-                  <ChevronDown className="h-3.5 w-3.5 opacity-80" />
-                </Button>
-                {createMenuOpen && (
-                  <div className="absolute right-0 mt-1.5 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg z-30">
-                    <button
-                      type="button"
-                      onClick={() => handleStartCreate("doc")}
-                      className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-800 hover:bg-slate-100 cursor-pointer"
-                    >
-                      <FileText className="h-4 w-4 text-blue-600 shrink-0" />
-                      <div>
-                        <p className="font-semibold">Tài liệu (Doc)</p>
-                        <p className="text-[11px] text-slate-500">Markdown, bảng, Mermaid</p>
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleStartCreate("canvas")}
-                      className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-800 hover:bg-slate-100 cursor-pointer"
-                    >
-                      <GitBranch className="h-4 w-4 text-violet-600 shrink-0" />
-                      <div>
-                        <p className="font-semibold">Canvas Flow</p>
-                        <p className="text-[11px] text-slate-500">Kéo-thả sơ đồ luồng</p>
-                      </div>
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
+            <Button
+              type="button"
+              disabled={isDeleting}
+              onClick={() => {
+                if (deleteTargetItem) void handleDeleteItem(deleteTargetItem)
+              }}
+              className="flex-1 h-10 rounded-xl font-semibold text-sm bg-rose-600 hover:bg-rose-700 text-white shadow-xs cursor-pointer gap-1.5"
+            >
+              <Trash2 className="h-4 w-4" />
+              <span>{isDeleting ? "Đang xóa..." : "Xóa bài viết"}</span>
+            </Button>
           </div>
-        }
-      />
-
-      {/* Toolbar (Search + Filter Popover directly on page) */}
-      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between relative z-20">
-        <div className="relative flex items-center rounded-lg border border-slate-200/90 bg-white shadow-2xs hover:border-slate-300 focus-within:border-slate-400 focus-within:ring-2 focus-within:ring-slate-900/5 h-8 w-full min-w-0 sm:max-w-xs focus-within:sm:max-w-sm transition-all duration-200">
-          <div className="flex items-center justify-center pl-3 text-slate-400">
-            <Search className="size-3.5" />
-          </div>
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Tìm tài liệu, tag, tác giả..."
-            className="h-8 w-full border-0 bg-transparent px-2.5 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
-          />
-          <AnimatePresence>
-            {searchQuery && (
-              <motion.button
-                type="button"
-                initial={{ opacity: 0, scale: 0.7 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.7 }}
-                onClick={() => setSearchQuery("")}
-                className="mr-2 text-slate-400 hover:text-slate-600 cursor-pointer p-0.5"
-                title="Xóa tìm kiếm"
-              >
-                <X className="size-3.5" />
-              </motion.button>
-            )}
-          </AnimatePresence>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2 lg:justify-end">
-          <KnowledgeFilterPopover
-            items={visibleItems}
-            userEmails={userEmails}
-            canCreate={canCreate}
-            selectedTypes={selectedTypes}
-            selectedScopes={selectedScopes}
-            selectedCategories={selectedCategories}
-            selectedTags={selectedTags}
-            onTypesChange={setSelectedTypes}
-            onScopesChange={setSelectedScopes}
-            onCategoriesChange={setSelectedCategories}
-            onTagsChange={setSelectedTags}
-            onClearAll={clearPopoverFilters}
-          />
-        </div>
-      </div>
-
-      {/* Active Filter Chips (only when filtered) */}
-      {activeFilterCount > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-          <span className="text-slate-400 font-medium mr-1">Đang lọc:</span>
-          {selectedTypes.map((type) => (
-            <span
-              key={`chip-type-${type}`}
-              className="inline-flex items-center gap-1 rounded-md bg-white border border-slate-200/80 px-2 py-0.5 font-medium text-slate-700 shadow-2xs"
-            >
-              <span>{TYPE_BADGE_META[type].label}</span>
-              <button
-                type="button"
-                onClick={() => setSelectedTypes((prev) => prev.filter((t) => t !== type))}
-                className="text-slate-400 hover:text-slate-800 cursor-pointer"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </span>
-          ))}
-          {selectedScopes.map((scope) => (
-            <span
-              key={`chip-scope-${scope}`}
-              className="inline-flex items-center gap-1 rounded-md bg-white border border-slate-200/80 px-2 py-0.5 font-medium text-slate-700 shadow-2xs"
-            >
-              <span>{KNOWLEDGE_SCOPE_LABELS[scope]}</span>
-              <button
-                type="button"
-                onClick={() => setSelectedScopes((prev) => prev.filter((s) => s !== scope))}
-                className="text-slate-400 hover:text-slate-800 cursor-pointer"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </span>
-          ))}
-          {selectedCategories.map((cat) => (
-            <span
-              key={`chip-cat-${cat}`}
-              className="inline-flex items-center gap-1 rounded-md bg-white border border-slate-200/80 px-2 py-0.5 font-medium text-slate-700 shadow-2xs"
-            >
-              <span>{cat}</span>
-              <button
-                type="button"
-                onClick={() => setSelectedCategories((prev) => prev.filter((c) => c !== cat))}
-                className="text-slate-400 hover:text-slate-800 cursor-pointer"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </span>
-          ))}
-          {selectedTags.map((tag) => (
-            <span
-              key={`chip-tag-${tag}`}
-              className="inline-flex items-center gap-1 rounded-md bg-violet-50 border border-violet-200/80 px-2 py-0.5 font-medium text-violet-700 shadow-2xs"
-            >
-              <span>#{tag}</span>
-              <button
-                type="button"
-                onClick={() => setSelectedTags((prev) => prev.filter((t) => t !== tag))}
-                className="text-violet-400 hover:text-violet-800 cursor-pointer"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </span>
-          ))}
-          <button
-            type="button"
-            onClick={clearPopoverFilters}
-            className="text-blue-600 hover:text-blue-700 font-semibold ml-1 cursor-pointer"
-          >
-            Xóa bộ lọc
-          </button>
-        </div>
-      )}
-
-      {/* Content Body */}
-      {filteredItems.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-6">
-          <EmptyState
-            title="Chưa có nội dung phù hợp"
-            description="Thử thay đổi từ khóa tìm kiếm, bộ lọc hoặc tạo mới tài liệu / Canvas Flow đầu tiên."
-            primaryAction={
-              canCreate
-                ? {
-                    label: "Tạo tài liệu mới",
-                    onClick: () => handleStartCreate("doc"),
-                    icon: <Plus className="w-4 h-4" />,
-                  }
-                : undefined
-            }
-            secondaryAction={
-              activeFilterCount > 0 || searchQuery
-                ? {
-                    label: "Xóa bộ lọc",
-                    onClick: clearAllFilters,
-                  }
-                : undefined
-            }
-          />
-        </div>
-      ) : (
-        <div className="space-y-8">
-          {pinnedItems.length > 0 && (
-            <section aria-labelledby="knowledge-pinned-heading" className="space-y-3.5">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-amber-100 text-amber-700 border border-amber-200/80">
-                  <Pin className="h-3.5 w-3.5" />
-                </span>
-                <h2
-                  id="knowledge-pinned-heading"
-                  className="text-sm font-bold text-slate-900 tracking-tight"
-                >
-                  Bài viết đã ghim
-                </h2>
-                <span className="rounded-full bg-amber-100/80 px-2 py-0.5 text-[11px] font-semibold text-amber-800 tabular-nums">
-                  {pinnedItems.length}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-[repeat(auto-fill,minmax(250px,296px))] gap-4 sm:gap-5">
-                {pinnedItems.map((item) => (
-                  <KnowledgeEditorialCard
-                    key={item.id}
-                    item={item}
-                    coverSrc={getDefaultKnowledgeCover(item)}
-                    formattedDate={formatRelativeDate(item.updatedAt)}
-                    onOpen={() => openItemById(item.id)}
-                    canPin={canPinKnowledgeItem(session, item)}
-                    onTogglePin={() => void handleTogglePin(item)}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
-
-          {regularItems.length > 0 && (
-            <section className="space-y-3.5">
-              {pinnedItems.length > 0 && (
-                <div className="flex items-center gap-3 pt-1">
-                  <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                    Tất cả nội dung ({regularItems.length})
-                  </h2>
-                  <div className="h-px flex-1 bg-slate-200/70" />
-                </div>
-              )}
-              <div className="grid grid-cols-1 sm:grid-cols-[repeat(auto-fill,minmax(250px,296px))] gap-4 sm:gap-5">
-                {regularItems.map((item) => (
-                  <KnowledgeEditorialCard
-                    key={item.id}
-                    item={item}
-                    coverSrc={getDefaultKnowledgeCover(item)}
-                    formattedDate={formatRelativeDate(item.updatedAt)}
-                    onOpen={() => openItemById(item.id)}
-                    canPin={canPinKnowledgeItem(session, item)}
-                    onTogglePin={() => void handleTogglePin(item)}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
-        </div>
-      )}
-    </div>
+      </Dialog>
+    </>
   )
 }

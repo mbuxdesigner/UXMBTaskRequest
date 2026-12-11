@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
+import { motion, AnimatePresence } from "framer-motion"
 import {
   ArrowDown,
   ArrowUp,
@@ -49,6 +50,7 @@ import {
   type SlashCommandDef,
 } from "./notionBlocks"
 import { toast } from "@/components/ui/toast"
+import { easings, springs } from "@/lib/motion"
 import { cn } from "@/lib/utils"
 
 interface NotionBlockEditorProps {
@@ -689,9 +691,12 @@ export function NotionBlockEditor({
                                     ? "Mermaid"
                                     : "Kẻ ngang"
           return (
-            <button
+            <motion.button
               key={id}
               type="button"
+              whileHover={{ y: -1 }}
+              whileTap={{ scale: 0.93 }}
+              transition={springs.snappy}
               title={cmd.description}
               onMouseDown={(e) => {
                 e.preventDefault()
@@ -701,7 +706,7 @@ export function NotionBlockEditor({
             >
               <Icon className="h-3 w-3 text-slate-500" />
               <span>{shortLabel}</span>
-            </button>
+            </motion.button>
           )
         })}
       </div>
@@ -727,8 +732,11 @@ export function NotionBlockEditor({
             : ""
 
         return (
-          <div
+          <motion.div
             key={block.id}
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.16, ease: easings.easeOutCubic }}
             onDragOver={(e) => {
               if (!draggedBlockId || draggedBlockId === block.id) return
               e.preventDefault()
@@ -814,55 +822,63 @@ export function NotionBlockEditor({
             {/* Main Block Content */}
             <div className="relative flex-1 min-w-0">
               {/* Floating Format Bubble Bar when text is selected */}
-              {isSelectionOpen && (
-                <div className="absolute -top-9 left-0 z-40 inline-flex items-center gap-0.5 rounded-lg bg-slate-900 px-1.5 py-1 text-white shadow-lg">
-                  <button
-                    type="button"
-                    onMouseDown={(e) => {
-                      e.preventDefault()
-                      wrapSelection(block.id, "**")
-                    }}
-                    title="In đậm (Ctrl+B)"
-                    className="rounded p-1 hover:bg-white/15 cursor-pointer"
+              <AnimatePresence>
+                {isSelectionOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6, scale: 0.92 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 4, scale: 0.94 }}
+                    transition={springs.popover}
+                    className="absolute -top-9 left-0 z-40 inline-flex items-center gap-0.5 rounded-lg bg-slate-900 px-1.5 py-1 text-white shadow-lg"
                   >
-                    <Bold className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onMouseDown={(e) => {
-                      e.preventDefault()
-                      wrapSelection(block.id, "*")
-                    }}
-                    title="In nghiêng (Ctrl+I)"
-                    className="rounded p-1 hover:bg-white/15 cursor-pointer"
-                  >
-                    <Italic className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onMouseDown={(e) => {
-                      e.preventDefault()
-                      wrapSelection(block.id, "`")
-                    }}
-                    title="Inline code (Ctrl+E)"
-                    className="rounded p-1 hover:bg-white/15 cursor-pointer"
-                  >
-                    <Code className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onMouseDown={(e) => {
-                      e.preventDefault()
-                      const url = window.prompt("Nhập đường dẫn URL:", "https://")
-                      if (url) wrapSelection(block.id, "[", `](${url})`)
-                    }}
-                    title="Gắn link"
-                    className="rounded p-1 hover:bg-white/15 cursor-pointer"
-                  >
-                    <Link2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              )}
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault()
+                        wrapSelection(block.id, "**")
+                      }}
+                      title="In đậm (Ctrl+B)"
+                      className="rounded p-1 hover:bg-white/15 cursor-pointer"
+                    >
+                      <Bold className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault()
+                        wrapSelection(block.id, "*")
+                      }}
+                      title="In nghiêng (Ctrl+I)"
+                      className="rounded p-1 hover:bg-white/15 cursor-pointer"
+                    >
+                      <Italic className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault()
+                        wrapSelection(block.id, "`")
+                      }}
+                      title="Inline code (Ctrl+E)"
+                      className="rounded p-1 hover:bg-white/15 cursor-pointer"
+                    >
+                      <Code className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault()
+                        const url = window.prompt("Nhập đường dẫn URL:", "https://")
+                        if (url) wrapSelection(block.id, "[", `](${url})`)
+                      }}
+                      title="Gắn link"
+                      className="rounded p-1 hover:bg-white/15 cursor-pointer"
+                    >
+                      <Link2 className="h-3.5 w-3.5" />
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               {/* DIVIDER */}
               {block.type === "divider" && (
@@ -1282,48 +1298,55 @@ export function NotionBlockEditor({
               )}
 
               {/* Slash Command Menu */}
-              {isSlashOpen && (
-                <div
-                  data-notion-menu
-                  className="absolute top-full left-0 mt-1.5 z-40 w-72 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"
-                >
-                  <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Khối nội dung {slashMenu.query ? `— "${slashMenu.query}"` : ""}
-                  </div>
-                  {filteredSlashCommands.length === 0 ? (
-                    <div className="px-3 py-4 text-center text-xs text-slate-400">
-                      Không tìm thấy lệnh phù hợp
+              <AnimatePresence>
+                {isSlashOpen && slashMenu && (
+                  <motion.div
+                    data-notion-menu
+                    initial={{ opacity: 0, y: -6, scale: 0.96 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.96 }}
+                    transition={springs.popover}
+                    style={{ transformOrigin: "top left" }}
+                    className="absolute top-full left-0 mt-1.5 z-40 w-72 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"
+                  >
+                    <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Khối nội dung {slashMenu.query ? `— "${slashMenu.query}"` : ""}
                     </div>
-                  ) : (
-                    filteredSlashCommands.map((cmd, cmdIdx) => {
-                      const Icon = SLASH_ICON_MAP[cmd.id] || FileText
-                      const isActive = cmdIdx === slashActiveIdx
-                      return (
-                        <button
-                          key={cmd.id}
-                          type="button"
-                          onMouseEnter={() => setSlashActiveIdx(cmdIdx)}
-                          onClick={() => applySlashCommand(cmd)}
-                          className={cn(
-                            "flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors cursor-pointer",
-                            isActive ? "bg-slate-100 text-slate-950" : "text-slate-700 hover:bg-slate-50",
-                          )}
-                        >
-                          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600">
-                            <Icon className="h-3.5 w-3.5" />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-xs font-semibold truncate">{cmd.label}</p>
-                            <p className="text-[11px] text-slate-400 truncate">{cmd.description}</p>
-                          </div>
-                        </button>
-                      )
-                    })
-                  )}
-                </div>
-              )}
+                    {filteredSlashCommands.length === 0 ? (
+                      <div className="px-3 py-4 text-center text-xs text-slate-400">
+                        Không tìm thấy lệnh phù hợp
+                      </div>
+                    ) : (
+                      filteredSlashCommands.map((cmd, cmdIdx) => {
+                        const Icon = SLASH_ICON_MAP[cmd.id] || FileText
+                        const isActive = cmdIdx === slashActiveIdx
+                        return (
+                          <button
+                            key={cmd.id}
+                            type="button"
+                            onMouseEnter={() => setSlashActiveIdx(cmdIdx)}
+                            onClick={() => applySlashCommand(cmd)}
+                            className={cn(
+                              "flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors cursor-pointer",
+                              isActive ? "bg-slate-100 text-slate-950" : "text-slate-700 hover:bg-slate-50",
+                            )}
+                          >
+                            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600">
+                              <Icon className="h-3.5 w-3.5" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold truncate">{cmd.label}</p>
+                              <p className="text-[11px] text-slate-400 truncate">{cmd.description}</p>
+                            </div>
+                          </button>
+                        )
+                      })
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
-          </div>
+          </motion.div>
         )
       })}
 
@@ -1346,338 +1369,361 @@ export function NotionBlockEditor({
 
       {/* Portaled Notion Block Action Menu (never overlaps block text) */}
       {typeof document !== "undefined" &&
-        actionMenu &&
-        (() => {
-          const targetIdx = blocks.findIndex((b) => b.id === actionMenu.blockId)
-          const targetBlk = targetIdx >= 0 ? blocks[targetIdx] : null
-          if (!targetBlk) return null
+        createPortal(
+          <AnimatePresence>
+            {actionMenu &&
+              (() => {
+                const targetIdx = blocks.findIndex((b) => b.id === actionMenu.blockId)
+                const targetBlk = targetIdx >= 0 ? blocks[targetIdx] : null
+                if (!targetBlk) return null
 
-          const q = normalizeText(actionSearch)
-          const words = targetBlk.text.trim() ? targetBlk.text.trim().split(/\s+/).length : 0
-          const chars = targetBlk.text.length
+                const q = normalizeText(actionSearch)
+                const words = targetBlk.text.trim() ? targetBlk.text.trim().split(/\s+/).length : 0
+                const chars = targetBlk.text.length
 
-          const turnIntoTargets: Array<{ type: DocBlockType; label: string; lang?: string }> = [
-            { type: "paragraph", label: "Văn bản" },
-            { type: "h1", label: "Heading 1" },
-            { type: "h2", label: "Heading 2" },
-            { type: "h3", label: "Heading 3" },
-            { type: "bullet", label: "Danh sách" },
-            { type: "numbered", label: "Đánh số" },
-            { type: "todo", label: "Checklist" },
-            { type: "callout", label: "Callout" },
-            { type: "quote", label: "Trích dẫn" },
-            { type: "code", label: "Code Block" },
-          ]
+                const turnIntoTargets: Array<{ type: DocBlockType; label: string; lang?: string }> = [
+                  { type: "paragraph", label: "Văn bản" },
+                  { type: "h1", label: "Heading 1" },
+                  { type: "h2", label: "Heading 2" },
+                  { type: "h3", label: "Heading 3" },
+                  { type: "bullet", label: "Danh sách" },
+                  { type: "numbered", label: "Đánh số" },
+                  { type: "todo", label: "Checklist" },
+                  { type: "callout", label: "Callout" },
+                  { type: "quote", label: "Trích dẫn" },
+                  { type: "code", label: "Code Block" },
+                ]
 
-          const showTurnInto = !q || normalizeText("chuyen doi turn into").includes(q)
-          const showColor = !q || normalizeText("mau sac color nen chu").includes(q)
-          const showCopy = !q || normalizeText("sao chep copy").includes(q)
-          const showDup = !q || normalizeText("nhan ban duplicate").includes(q)
-          const showUp = targetIdx > 0 && (!q || normalizeText("di chuyen len up").includes(q))
-          const showDown =
-            targetIdx < blocks.length - 1 &&
-            (!q || normalizeText("di chuyen xuong down").includes(q))
-          const showDelete = !q || normalizeText("xoa khoi delete").includes(q)
+                const showTurnInto = !q || normalizeText("chuyen doi turn into").includes(q)
+                const showColor = !q || normalizeText("mau sac color nen chu").includes(q)
+                const showCopy = !q || normalizeText("sao chep copy").includes(q)
+                const showDup = !q || normalizeText("nhan ban duplicate").includes(q)
+                const showUp = targetIdx > 0 && (!q || normalizeText("di chuyen len up").includes(q))
+                const showDown =
+                  targetIdx < blocks.length - 1 &&
+                  (!q || normalizeText("di chuyen xuong down").includes(q))
+                const showDelete = !q || normalizeText("xoa khoi delete").includes(q)
 
-          return createPortal(
-            <div
-              data-notion-menu
-              style={{ top: actionMenu.top, left: actionMenu.left }}
-              className="fixed z-[9999] w-64 rounded-2xl border border-slate-200/90 bg-white p-1.5 shadow-2xl text-xs text-slate-700"
-            >
-              {/* Search actions */}
-              <div className="p-1">
-                <div className="relative">
-                  <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    autoFocus
-                    type="text"
-                    value={actionSearch}
-                    onChange={(e) => setActionSearch(e.target.value)}
-                    placeholder="Tìm thao tác..."
-                    className="h-8 w-full rounded-lg border border-blue-500 bg-white pl-8 pr-2.5 text-xs text-slate-900 placeholder:text-slate-400 ring-2 ring-blue-500/20 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="px-2.5 pt-1.5 pb-1 text-[11px] font-medium text-slate-400">
-                {BLOCK_TYPE_LABELS[targetBlk.type]}
-              </div>
-
-              {/* Submenu triggers */}
-              {showTurnInto && (
-                <div
-                  className="relative"
-                  onMouseEnter={() => setActionSubmenu("turnInto")}
-                >
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setActionSubmenu((s) => (s === "turnInto" ? null : "turnInto"))
-                    }
-                    className={cn(
-                      "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 hover:bg-slate-100 cursor-pointer",
-                      actionSubmenu === "turnInto" && "bg-slate-100 text-slate-950",
-                    )}
+                return (
+                  <motion.div
+                    key={actionMenu.blockId}
+                    data-notion-menu
+                    initial={{ opacity: 0, scale: 0.95, y: -6 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.95, y: -4 }}
+                    transition={springs.popover}
+                    style={{ top: actionMenu.top, left: actionMenu.left, transformOrigin: "top right" }}
+                    className="fixed z-[9999] w-64 rounded-2xl border border-slate-200/90 bg-white p-1.5 shadow-2xl text-xs text-slate-700"
                   >
-                    <span className="flex items-center gap-2">
-                      <RefreshCw className="h-3.5 w-3.5 text-slate-500" />
-                      <span>Chuyển đổi sang</span>
-                    </span>
-                    <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
-                  </button>
-
-                  {actionSubmenu === "turnInto" && (
-                    <div
-                      data-notion-menu
-                      className="absolute top-0 left-full ml-1.5 w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"
-                    >
-                      {turnIntoTargets.map((opt) => {
-                        const Icon = SLASH_ICON_MAP[opt.type] || FileText
-                        const active = targetBlk.type === opt.type
-                        return (
-                          <button
-                            key={opt.type}
-                            type="button"
-                            onClick={() => {
-                              commitBlocks((prev) =>
-                                prev.map((b) =>
-                                  b.id === targetBlk.id
-                                    ? {
-                                        ...b,
-                                        type: opt.type,
-                                        checked: opt.type === "todo" ? false : b.checked,
-                                        calloutKind:
-                                          opt.type === "callout" ? b.calloutKind || "NOTE" : b.calloutKind,
-                                        language:
-                                          opt.type === "code" ? b.language || "ts" : b.language,
-                                      }
-                                    : b,
-                                ),
-                              )
-                              setActionMenu(null)
-                              setActionSubmenu(null)
-                              focusBlock(targetBlk.id, "end")
-                            }}
-                            className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left hover:bg-slate-100 cursor-pointer"
-                          >
-                            <span className="flex items-center gap-2">
-                              <Icon className="h-3.5 w-3.5 text-slate-500" />
-                              <span>{opt.label}</span>
-                            </span>
-                            {active && <Check className="h-3.5 w-3.5 text-blue-600" />}
-                          </button>
-                        )
-                      })}
+                    {/* Search actions */}
+                    <div className="p-1">
+                      <div className="relative">
+                        <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          autoFocus
+                          type="text"
+                          value={actionSearch}
+                          onChange={(e) => setActionSearch(e.target.value)}
+                          placeholder="Tìm thao tác..."
+                          className="h-8 w-full rounded-lg border border-blue-500 bg-white pl-8 pr-2.5 text-xs text-slate-900 placeholder:text-slate-400 ring-2 ring-blue-500/20 focus:outline-none"
+                        />
+                      </div>
                     </div>
-                  )}
-                </div>
-              )}
 
-              {showColor && (
-                <div
-                  className="relative"
-                  onMouseEnter={() => setActionSubmenu("color")}
-                >
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setActionSubmenu((s) => (s === "color" ? null : "color"))
-                    }
-                    className={cn(
-                      "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 hover:bg-slate-100 cursor-pointer",
-                      actionSubmenu === "color" && "bg-slate-100 text-slate-950",
-                    )}
-                  >
-                    <span className="flex items-center gap-2">
-                      <Paintbrush className="h-3.5 w-3.5 text-slate-500" />
-                      <span>Màu sắc</span>
-                    </span>
-                    <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
-                  </button>
+                    <div className="px-2.5 pt-1.5 pb-1 text-[11px] font-medium text-slate-400">
+                      {BLOCK_TYPE_LABELS[targetBlk.type]}
+                    </div>
 
-                  {actionSubmenu === "color" && (
-                    <div
-                      data-notion-menu
-                      className="absolute top-0 left-full ml-1.5 w-52 max-h-80 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl space-y-2.5"
-                    >
-                      <div className="space-y-1">
-                        <span className="px-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                          Màu chữ
-                        </span>
-                        {(Object.keys(BLOCK_TEXT_COLORS) as BlockTextColor[]).map((key) => {
-                          const cfg = BLOCK_TEXT_COLORS[key]
-                          const active = (targetBlk.textColor || "default") === key
-                          return (
-                            <button
-                              key={`tc-${key}`}
-                              type="button"
-                              onClick={() => {
-                                commitBlocks((prev) =>
-                                  prev.map((b) =>
-                                    b.id === targetBlk.id ? { ...b, textColor: key } : b,
-                                  ),
-                                )
-                              }}
-                              className="flex w-full items-center justify-between rounded-lg px-2 py-1 hover:bg-slate-100 cursor-pointer"
+                    {/* Submenu triggers */}
+                    {showTurnInto && (
+                      <div
+                        className="relative"
+                        onMouseEnter={() => setActionSubmenu("turnInto")}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActionSubmenu((s) => (s === "turnInto" ? null : "turnInto"))
+                          }
+                          className={cn(
+                            "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 hover:bg-slate-100 cursor-pointer",
+                            actionSubmenu === "turnInto" && "bg-slate-100 text-slate-950",
+                          )}
+                        >
+                          <span className="flex items-center gap-2">
+                            <RefreshCw className="h-3.5 w-3.5 text-slate-500" />
+                            <span>Chuyển đổi sang</span>
+                          </span>
+                          <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                        </button>
+
+                        <AnimatePresence>
+                          {actionSubmenu === "turnInto" && (
+                            <motion.div
+                              data-notion-menu
+                              initial={{ opacity: 0, x: -6, scale: 0.96 }}
+                              animate={{ opacity: 1, x: 0, scale: 1 }}
+                              exit={{ opacity: 0, x: -4, scale: 0.96 }}
+                              transition={springs.popover}
+                              style={{ transformOrigin: "top left" }}
+                              className="absolute top-0 left-full ml-1.5 w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"
                             >
-                              <span className="flex items-center gap-2">
-                                <span
-                                  style={{ color: cfg.swatchHex }}
-                                  className="inline-flex h-5 w-5 items-center justify-center rounded border border-slate-200 bg-white font-bold text-xs"
-                                >
-                                  A
+                              {turnIntoTargets.map((opt) => {
+                                const Icon = SLASH_ICON_MAP[opt.type] || FileText
+                                const active = targetBlk.type === opt.type
+                                return (
+                                  <button
+                                    key={opt.type}
+                                    type="button"
+                                    onClick={() => {
+                                      commitBlocks((prev) =>
+                                        prev.map((b) =>
+                                          b.id === targetBlk.id
+                                            ? {
+                                                ...b,
+                                                type: opt.type,
+                                                checked: opt.type === "todo" ? false : b.checked,
+                                                calloutKind:
+                                                  opt.type === "callout" ? b.calloutKind || "NOTE" : b.calloutKind,
+                                                language:
+                                                  opt.type === "code" ? b.language || "ts" : b.language,
+                                              }
+                                            : b,
+                                        ),
+                                      )
+                                      setActionMenu(null)
+                                      setActionSubmenu(null)
+                                      focusBlock(targetBlk.id, "end")
+                                    }}
+                                    className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left hover:bg-slate-100 cursor-pointer"
+                                  >
+                                    <span className="flex items-center gap-2">
+                                      <Icon className="h-3.5 w-3.5 text-slate-500" />
+                                      <span>{opt.label}</span>
+                                    </span>
+                                    {active && <Check className="h-3.5 w-3.5 text-blue-600" />}
+                                  </button>
+                                )
+                              })}
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </div>
+                    )}
+
+                    {showColor && (
+                      <div
+                        className="relative"
+                        onMouseEnter={() => setActionSubmenu("color")}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActionSubmenu((s) => (s === "color" ? null : "color"))
+                          }
+                          className={cn(
+                            "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 hover:bg-slate-100 cursor-pointer",
+                            actionSubmenu === "color" && "bg-slate-100 text-slate-950",
+                          )}
+                        >
+                          <span className="flex items-center gap-2">
+                            <Paintbrush className="h-3.5 w-3.5 text-slate-500" />
+                            <span>Màu sắc</span>
+                          </span>
+                          <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                        </button>
+
+                        <AnimatePresence>
+                          {actionSubmenu === "color" && (
+                            <motion.div
+                              data-notion-menu
+                              initial={{ opacity: 0, x: -6, scale: 0.96 }}
+                              animate={{ opacity: 1, x: 0, scale: 1 }}
+                              exit={{ opacity: 0, x: -4, scale: 0.96 }}
+                              transition={springs.popover}
+                              style={{ transformOrigin: "top left" }}
+                              className="absolute top-0 left-full ml-1.5 w-52 max-h-80 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl space-y-2.5"
+                            >
+                              <div className="space-y-1">
+                                <span className="px-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                                  Màu chữ
                                 </span>
-                                <span>{cfg.label}</span>
-                              </span>
-                              {active && <Check className="h-3.5 w-3.5 text-blue-600" />}
-                            </button>
-                          )
-                        })}
-                      </div>
+                                {(Object.keys(BLOCK_TEXT_COLORS) as BlockTextColor[]).map((key) => {
+                                  const cfg = BLOCK_TEXT_COLORS[key]
+                                  const active = (targetBlk.textColor || "default") === key
+                                  return (
+                                    <button
+                                      key={`tc-${key}`}
+                                      type="button"
+                                      onClick={() => {
+                                        commitBlocks((prev) =>
+                                          prev.map((b) =>
+                                            b.id === targetBlk.id ? { ...b, textColor: key } : b,
+                                          ),
+                                        )
+                                      }}
+                                      className="flex w-full items-center justify-between rounded-lg px-2 py-1 hover:bg-slate-100 cursor-pointer"
+                                    >
+                                      <span className="flex items-center gap-2">
+                                        <span
+                                          style={{ color: cfg.swatchHex }}
+                                          className="inline-flex h-5 w-5 items-center justify-center rounded border border-slate-200 bg-white font-bold text-xs"
+                                        >
+                                          A
+                                        </span>
+                                        <span>{cfg.label}</span>
+                                      </span>
+                                      {active && <Check className="h-3.5 w-3.5 text-blue-600" />}
+                                    </button>
+                                  )
+                                })}
+                              </div>
 
-                      <div className="border-t border-slate-100 pt-2 space-y-1">
-                        <span className="px-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                          Màu nền
+                              <div className="border-t border-slate-100 pt-2 space-y-1">
+                                <span className="px-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                                  Màu nền
+                                </span>
+                                {(Object.keys(BLOCK_BG_COLORS) as BlockBgColor[]).map((key) => {
+                                  const cfg = BLOCK_BG_COLORS[key]
+                                  const active = (targetBlk.bgColor || "default") === key
+                                  return (
+                                    <button
+                                      key={`bg-${key}`}
+                                      type="button"
+                                      onClick={() => {
+                                        commitBlocks((prev) =>
+                                          prev.map((b) =>
+                                            b.id === targetBlk.id ? { ...b, bgColor: key } : b,
+                                          ),
+                                        )
+                                      }}
+                                      className="flex w-full items-center justify-between rounded-lg px-2 py-1 hover:bg-slate-100 cursor-pointer"
+                                    >
+                                      <span className="flex items-center gap-2">
+                                        <span
+                                          style={{ backgroundColor: cfg.swatchHex }}
+                                          className="inline-block h-5 w-5 rounded border border-slate-200"
+                                        />
+                                        <span>{cfg.label}</span>
+                                      </span>
+                                      {active && <Check className="h-3.5 w-3.5 text-blue-600" />}
+                                    </button>
+                                  )
+                                })}
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </div>
+                    )}
+
+                    <div className="my-1 border-t border-slate-100" />
+
+                    {showCopy && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(targetBlk.text)
+                          toast.success("Đã sao chép nội dung khối")
+                          setActionMenu(null)
+                          setActionSubmenu(null)
+                        }}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 hover:bg-slate-100 cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Link2 className="h-3.5 w-3.5 text-slate-500" />
+                          <span>Sao chép nội dung</span>
                         </span>
-                        {(Object.keys(BLOCK_BG_COLORS) as BlockBgColor[]).map((key) => {
-                          const cfg = BLOCK_BG_COLORS[key]
-                          const active = (targetBlk.bgColor || "default") === key
-                          return (
-                            <button
-                              key={`bg-${key}`}
-                              type="button"
-                              onClick={() => {
-                                commitBlocks((prev) =>
-                                  prev.map((b) =>
-                                    b.id === targetBlk.id ? { ...b, bgColor: key } : b,
-                                  ),
-                                )
-                              }}
-                              className="flex w-full items-center justify-between rounded-lg px-2 py-1 hover:bg-slate-100 cursor-pointer"
-                            >
-                              <span className="flex items-center gap-2">
-                                <span
-                                  style={{ backgroundColor: cfg.swatchHex }}
-                                  className="inline-block h-5 w-5 rounded border border-slate-200"
-                                />
-                                <span>{cfg.label}</span>
-                              </span>
-                              {active && <Check className="h-3.5 w-3.5 text-blue-600" />}
-                            </button>
-                          )
-                        })}
-                      </div>
+                        <span className="text-[10px] text-slate-400">Alt+⇧+L</span>
+                      </button>
+                    )}
+
+                    {showDup && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const dup = createBlock(targetBlk.type, { ...targetBlk, id: undefined })
+                          commitBlocks((prev) => {
+                            const copy = [...prev]
+                            copy.splice(targetIdx + 1, 0, dup)
+                            return copy
+                          })
+                          setActionMenu(null)
+                          setActionSubmenu(null)
+                        }}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 hover:bg-slate-100 cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Copy className="h-3.5 w-3.5 text-slate-500" />
+                          <span>Nhân bản</span>
+                        </span>
+                        <span className="text-[10px] text-slate-400">Ctrl+D</span>
+                      </button>
+                    )}
+
+                    {showUp && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          moveBlock(targetBlk.id, blocks[targetIdx - 1].id)
+                          setActionMenu(null)
+                          setActionSubmenu(null)
+                        }}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 hover:bg-slate-100 cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2">
+                          <ArrowUp className="h-3.5 w-3.5 text-slate-500" />
+                          <span>Di chuyển lên</span>
+                        </span>
+                        <span className="text-[10px] text-slate-400">Alt+↑</span>
+                      </button>
+                    )}
+
+                    {showDown && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          moveBlock(targetBlk.id, blocks[targetIdx + 1].id)
+                          setActionMenu(null)
+                          setActionSubmenu(null)
+                        }}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 hover:bg-slate-100 cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2">
+                          <ArrowDown className="h-3.5 w-3.5 text-slate-500" />
+                          <span>Di chuyển xuống</span>
+                        </span>
+                        <span className="text-[10px] text-slate-400">Alt+↓</span>
+                      </button>
+                    )}
+
+                    {showDelete && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          commitBlocks((prev) => prev.filter((b) => b.id !== targetBlk.id))
+                          setActionMenu(null)
+                          setActionSubmenu(null)
+                        }}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Xóa khối</span>
+                        </span>
+                        <span className="text-[10px] text-rose-400">Del</span>
+                      </button>
+                    )}
+
+                    <div className="mt-1.5 border-t border-slate-100 px-2.5 pt-1.5 pb-1 text-[11px] text-slate-400 tabular-nums">
+                      {words} từ · {chars} ký tự
                     </div>
-                  )}
-                </div>
-              )}
-
-              <div className="my-1 border-t border-slate-100" />
-
-              {showCopy && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(targetBlk.text)
-                    toast.success("Đã sao chép nội dung khối")
-                    setActionMenu(null)
-                    setActionSubmenu(null)
-                  }}
-                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 hover:bg-slate-100 cursor-pointer"
-                >
-                  <span className="flex items-center gap-2">
-                    <Link2 className="h-3.5 w-3.5 text-slate-500" />
-                    <span>Sao chép nội dung</span>
-                  </span>
-                  <span className="text-[10px] text-slate-400">Alt+⇧+L</span>
-                </button>
-              )}
-
-              {showDup && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const dup = createBlock(targetBlk.type, { ...targetBlk, id: undefined })
-                    commitBlocks((prev) => {
-                      const copy = [...prev]
-                      copy.splice(targetIdx + 1, 0, dup)
-                      return copy
-                    })
-                    setActionMenu(null)
-                    setActionSubmenu(null)
-                  }}
-                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 hover:bg-slate-100 cursor-pointer"
-                >
-                  <span className="flex items-center gap-2">
-                    <Copy className="h-3.5 w-3.5 text-slate-500" />
-                    <span>Nhân bản</span>
-                  </span>
-                  <span className="text-[10px] text-slate-400">Ctrl+D</span>
-                </button>
-              )}
-
-              {showUp && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    moveBlock(targetBlk.id, blocks[targetIdx - 1].id)
-                    setActionMenu(null)
-                    setActionSubmenu(null)
-                  }}
-                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 hover:bg-slate-100 cursor-pointer"
-                >
-                  <span className="flex items-center gap-2">
-                    <ArrowUp className="h-3.5 w-3.5 text-slate-500" />
-                    <span>Di chuyển lên</span>
-                  </span>
-                  <span className="text-[10px] text-slate-400">Alt+↑</span>
-                </button>
-              )}
-
-              {showDown && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    moveBlock(targetBlk.id, blocks[targetIdx + 1].id)
-                    setActionMenu(null)
-                    setActionSubmenu(null)
-                  }}
-                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 hover:bg-slate-100 cursor-pointer"
-                >
-                  <span className="flex items-center gap-2">
-                    <ArrowDown className="h-3.5 w-3.5 text-slate-500" />
-                    <span>Di chuyển xuống</span>
-                  </span>
-                  <span className="text-[10px] text-slate-400">Alt+↓</span>
-                </button>
-              )}
-
-              {showDelete && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    commitBlocks((prev) => prev.filter((b) => b.id !== targetBlk.id))
-                    setActionMenu(null)
-                    setActionSubmenu(null)
-                  }}
-                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer"
-                >
-                  <span className="flex items-center gap-2">
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Xóa khối</span>
-                  </span>
-                  <span className="text-[10px] text-rose-400">Del</span>
-                </button>
-              )}
-
-              <div className="mt-1.5 border-t border-slate-100 px-2.5 pt-1.5 pb-1 text-[11px] text-slate-400 tabular-nums">
-                {words} từ · {chars} ký tự
-              </div>
-            </div>,
-            document.body,
-          )
-        })()}
+                  </motion.div>
+                )
+              })()}
+          </AnimatePresence>,
+          document.body,
+        )}
     </div>
   )
 }

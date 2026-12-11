@@ -1,8 +1,10 @@
 import React from "react"
+import { motion, AnimatePresence } from "framer-motion"
 import { Globe, Lock, Shield, Users } from "lucide-react"
 import type { UserRole } from "@/data/mockData"
 import type { KnowledgeVisibility } from "@/types/knowledge"
 import { ALL_ROLES } from "@/lib/knowledgePermissions"
+import { easings, springs } from "@/lib/motion"
 import { cn } from "@/lib/utils"
 
 export function KnowledgeVisibilityBadge({
@@ -99,9 +101,11 @@ export function KnowledgeVisibilityControl({
         {options.map((opt) => {
           const active = visibility === opt.value
           return (
-            <button
+            <motion.button
               key={opt.value}
               type="button"
+              whileTap={{ scale: 0.97 }}
+              transition={springs.snappy}
               onClick={() =>
                 onChange(
                   opt.value,
@@ -111,7 +115,7 @@ export function KnowledgeVisibilityControl({
                 )
               }
               className={cn(
-                "flex items-start gap-2.5 rounded-xl border p-2.5 text-left transition-all cursor-pointer",
+                "flex items-start gap-2.5 rounded-xl border p-2.5 text-left transition-colors cursor-pointer",
                 active
                   ? "border-slate-900 bg-slate-50/90 shadow-2xs"
                   : "border-slate-200/80 bg-white hover:border-slate-300",
@@ -122,37 +126,47 @@ export function KnowledgeVisibilityControl({
                 <p className="text-xs font-semibold text-slate-900">{opt.label}</p>
                 <p className="text-[11px] text-slate-500 leading-snug">{opt.desc}</p>
               </div>
-            </button>
+            </motion.button>
           )
         })}
       </div>
 
-      {visibility === "custom" && (
-        <div className="flex flex-wrap gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5">
-          {ALL_ROLES.map((role) => {
-            const checked = allowedRoles.includes(role)
-            return (
-              <label
-                key={role}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium cursor-pointer transition-colors",
-                  checked
-                    ? "border-slate-900 bg-white text-slate-900 shadow-2xs"
-                    : "border-slate-200 bg-white/60 text-slate-600 hover:bg-white",
-                )}
-              >
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  onChange={() => toggleRole(role)}
-                  className="accent-slate-900 rounded"
-                />
-                <span>{role}</span>
-              </label>
-            )
-          })}
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {visibility === "custom" && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.2, ease: easings.easeOutCubic }}
+            className="overflow-hidden"
+          >
+            <div className="flex flex-wrap gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5">
+              {ALL_ROLES.map((role) => {
+                const checked = allowedRoles.includes(role)
+                return (
+                  <label
+                    key={role}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium cursor-pointer transition-colors",
+                      checked
+                        ? "border-slate-900 bg-white text-slate-900 shadow-2xs"
+                        : "border-slate-200 bg-white/60 text-slate-600 hover:bg-white",
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleRole(role)}
+                      className="accent-slate-900 rounded"
+                    />
+                    <span>{role}</span>
+                  </label>
+                )
+              })}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

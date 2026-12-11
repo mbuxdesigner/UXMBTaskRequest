@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react"
+import { motion, AnimatePresence } from "framer-motion"
 import {
   ArrowLeft,
   ArrowRight,
@@ -29,6 +30,7 @@ import {
 } from "@/components/knowledge/KnowledgeEditorialCard"
 import { UserAvatar } from "@/components/common/UserAvatar"
 import { Button } from "@/components/ui/button"
+import { easings, springs } from "@/lib/motion"
 import { cn } from "@/lib/utils"
 
 export interface KnowledgeDetailViewProps {
@@ -152,6 +154,7 @@ export function KnowledgeDetailView({
           type="button"
           variant="outline"
           size="sm"
+          tactile
           onClick={onBack}
           className="h-9 gap-1.5 rounded-xl border-slate-200/90 bg-white px-3 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 hover:text-slate-950 cursor-pointer"
         >
@@ -165,6 +168,7 @@ export function KnowledgeDetailView({
               type="button"
               variant="outline"
               size="sm"
+              tactile
               onClick={onTogglePin}
               className={cn(
                 "h-8 gap-1.5 rounded-lg text-xs cursor-pointer",
@@ -181,6 +185,7 @@ export function KnowledgeDetailView({
             type="button"
             variant="outline"
             size="sm"
+            tactile
             onClick={onCopyLink}
             className="h-8 gap-1.5 rounded-lg bg-white text-xs cursor-pointer"
           >
@@ -192,6 +197,7 @@ export function KnowledgeDetailView({
               type="button"
               variant="outline"
               size="sm"
+              tactile
               onClick={() => setVisibilityEditorOpen((v) => !v)}
               className="h-8 gap-1.5 rounded-lg bg-white text-xs cursor-pointer"
             >
@@ -203,6 +209,7 @@ export function KnowledgeDetailView({
             <Button
               type="button"
               size="sm"
+              tactile
               onClick={onEdit}
               className="h-8 gap-1.5 rounded-lg bg-slate-900 text-white hover:bg-slate-800 text-xs cursor-pointer"
             >
@@ -215,6 +222,7 @@ export function KnowledgeDetailView({
               type="button"
               variant="outline"
               size="sm"
+              tactile
               onClick={onRequestDelete}
               className="h-8 gap-1.5 rounded-lg bg-white text-rose-600 hover:bg-rose-50 border-rose-200 text-xs cursor-pointer"
             >
@@ -229,10 +237,13 @@ export function KnowledgeDetailView({
       <div className={cn("flex w-full flex-col", isDoc ? "mx-auto max-w-4xl gap-7" : "gap-6")}>
       {/* ─── HEADER: COVER HERO + AUTHOR PILL ─── */}
       <header className="flex w-full min-w-0 flex-col gap-4">
-        <div
+        <motion.div
+          initial={{ opacity: 0, scale: 0.985, y: 8 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          transition={springs.gentle}
           style={{ backgroundColor: `rgb(${r}, ${g}, ${b})` }}
           className={cn(
-            "relative w-full overflow-hidden rounded-2xl border border-black/10 shadow-sm",
+            "relative w-full overflow-hidden rounded-2xl border border-black/10 shadow-sm transition-colors duration-500",
             isDoc
               ? "aspect-[16/9] max-h-[400px] min-h-[16rem]"
               : "h-48 sm:h-56 md:h-64",
@@ -313,10 +324,15 @@ export function KnowledgeDetailView({
               {item.title}
             </h1>
           </div>
-        </div>
+        </motion.div>
 
         {/* Author Metadata Pill */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ ...springs.gentle, delay: 0.06 }}
+          className="flex flex-wrap items-center justify-between gap-3"
+        >
           <div className="inline-flex w-fit max-w-full items-center gap-3 rounded-xl border border-slate-200/80 bg-slate-100/80 px-3.5 py-2.5">
             <UserAvatar
               name={item.authorName}
@@ -341,45 +357,60 @@ export function KnowledgeDetailView({
               </p>
             </div>
           </div>
-        </div>
+        </motion.div>
 
         {/* Admin Visibility Editor for Hand-coded Dashboard */}
-        {item.dashboardKey && visibilityEditorOpen && canManageVis && (
-          <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-900">Phân quyền xem Dashboard</span>
-              <button
-                type="button"
-                onClick={() => setVisibilityEditorOpen(false)}
-                className="text-slate-400 hover:text-slate-700 cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <KnowledgeVisibilityControl
-              visibility={item.visibility}
-              allowedRoles={item.allowedRoles || []}
-              onChange={onUpdateVisibility}
-            />
-            <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs font-medium text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={!item.commentsLocked}
-                onChange={(e) => void onToggleCommentsLock(!e.target.checked)}
-                className="accent-slate-900 rounded"
-              />
-              <MessageSquare className="h-3.5 w-3.5 text-slate-600" />
-              <span>Cho phép bình luận</span>
-            </label>
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {item.dashboardKey && visibilityEditorOpen && canManageVis && (
+            <motion.div
+              initial={{ opacity: 0, height: 0, y: -6 }}
+              animate={{ opacity: 1, height: "auto", y: 0 }}
+              exit={{ opacity: 0, height: 0, y: -6 }}
+              transition={{ duration: 0.22, ease: easings.easeOutCubic }}
+              className="overflow-hidden"
+            >
+              <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-900">Phân quyền xem Dashboard</span>
+                  <button
+                    type="button"
+                    onClick={() => setVisibilityEditorOpen(false)}
+                    className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <KnowledgeVisibilityControl
+                  visibility={item.visibility}
+                  allowedRoles={item.allowedRoles || []}
+                  onChange={onUpdateVisibility}
+                />
+                <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs font-medium text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={!item.commentsLocked}
+                    onChange={(e) => void onToggleCommentsLock(!e.target.checked)}
+                    className="accent-slate-900 rounded"
+                  />
+                  <MessageSquare className="h-3.5 w-3.5 text-slate-600" />
+                  <span>Cho phép bình luận</span>
+                </label>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </header>
 
       {/* ─── LEAD SUMMARY ─── */}
       {item.summary && (
-        <p className="border-b border-slate-200/80 pb-6 text-base sm:text-lg leading-7 text-slate-600 text-pretty">
+        <motion.p
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ ...springs.gentle, delay: 0.08 }}
+          className="border-b border-slate-200/80 pb-6 text-base sm:text-lg leading-7 text-slate-600 text-pretty"
+        >
           {item.summary}
-        </p>
+        </motion.p>
       )}
 
       {/* ─── BODY BY TYPE ─── */}
@@ -403,14 +434,17 @@ export function KnowledgeDetailView({
               Chủ đề
             </span>
             {(item.tags || []).map((tag) => (
-              <button
+              <motion.button
                 key={tag}
                 type="button"
+                whileHover={{ y: -1 }}
+                whileTap={{ scale: 0.94 }}
+                transition={springs.snappy}
                 onClick={() => onSelectTag(tag)}
                 className="inline-flex items-center rounded-full bg-slate-100 hover:bg-slate-200/80 px-2.5 py-0.5 text-xs font-normal text-slate-700 transition-colors cursor-pointer"
               >
                 {tag}
-              </button>
+              </motion.button>
             ))}
           </div>
         )}
@@ -454,9 +488,12 @@ export function KnowledgeDetailView({
               {relatedItems.map((rel) => {
                 const relType = TYPE_LABEL_AND_DOT[rel.type]
                 return (
-                  <button
+                  <motion.button
                     key={rel.id}
                     type="button"
+                    whileHover={{ x: 3 }}
+                    whileTap={{ scale: 0.99 }}
+                    transition={springs.snappy}
                     onClick={() => onOpenRelated(rel.id)}
                     className="group flex w-full min-w-0 items-center justify-between gap-5 py-4 text-left outline-none cursor-pointer"
                   >
@@ -480,7 +517,7 @@ export function KnowledgeDetailView({
                     <span className="flex shrink-0 items-center self-center text-slate-400 group-hover:text-blue-600 group-focus-visible:text-blue-600">
                       <ArrowRight className="size-5 transition-transform duration-200 ease-out motion-safe:group-hover:translate-x-1" />
                     </span>
-                  </button>
+                  </motion.button>
                 )
               })}
             </div>

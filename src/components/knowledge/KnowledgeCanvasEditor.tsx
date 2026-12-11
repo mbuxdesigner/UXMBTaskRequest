@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { motion, AnimatePresence } from "framer-motion"
 import {
   ArrowLeft,
   ArrowRight,
@@ -64,6 +65,7 @@ import {
 } from "./canvas/canvasConfig"
 import { Button } from "@/components/ui/button"
 import { toast } from "@/components/ui/toast"
+import { easings, springs } from "@/lib/motion"
 import { cn } from "@/lib/utils"
 
 interface KnowledgeCanvasEditorProps {
@@ -1530,73 +1532,82 @@ export function KnowledgeCanvasEditor({
               <Menu className="h-4 w-4" />
             </button>
 
-            {boardMenuOpen && (
-              <div className="mt-2 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl text-xs">
-                <button
-                  type="button"
-                  onClick={() => {
-                    fitWholeBoard()
-                    setBoardMenuOpen(false)
-                  }}
-                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 cursor-pointer"
+            <AnimatePresence>
+              {boardMenuOpen && (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.95, y: -6 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.95, y: -6 }}
+                  transition={springs.popover}
+                  style={{ transformOrigin: "top left" }}
+                  className="mt-2 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl text-xs"
                 >
-                  <span>Vừa màn hình</span>
-                  <kbd className="text-[10px] text-slate-400">Shift+1</kbd>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setZoom(1)
-                    setPan({ x: 32, y: 32 })
-                    setBoardMenuOpen(false)
-                  }}
-                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 cursor-pointer"
-                >
-                  <span>Reset góc nhìn 100%</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setExportModalOpen(true)
-                    setBoardMenuOpen(false)
-                  }}
-                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 cursor-pointer"
-                >
-                  <span>Xuất ảnh PNG / SVG</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShortcutsOpen(true)
-                    setBoardMenuOpen(false)
-                  }}
-                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 cursor-pointer"
-                >
-                  <span>Phím tắt</span>
-                  <kbd className="text-[10px] text-slate-400">?</kbd>
-                </button>
-                {isInteractiveEdit && (
-                  <>
-                    <div className="my-1 border-t border-slate-100" />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        pushHistory(nodes, edges, strokes)
-                        setNodes([])
-                        setEdges([])
-                        setStrokes([])
-                        setSelectedNodeId(null)
-                        setSelectedEdgeId(null)
-                        setBoardMenuOpen(false)
-                      }}
-                      className="flex w-full items-center rounded-lg px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer"
-                    >
-                      Xóa sạch bảng vẽ
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      fitWholeBoard()
+                      setBoardMenuOpen(false)
+                    }}
+                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  >
+                    <span>Vừa màn hình</span>
+                    <kbd className="text-[10px] text-slate-400">Shift+1</kbd>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setZoom(1)
+                      setPan({ x: 32, y: 32 })
+                      setBoardMenuOpen(false)
+                    }}
+                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  >
+                    <span>Reset góc nhìn 100%</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExportModalOpen(true)
+                      setBoardMenuOpen(false)
+                    }}
+                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  >
+                    <span>Xuất ảnh PNG / SVG</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShortcutsOpen(true)
+                      setBoardMenuOpen(false)
+                    }}
+                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  >
+                    <span>Phím tắt</span>
+                    <kbd className="text-[10px] text-slate-400">?</kbd>
+                  </button>
+                  {isInteractiveEdit && (
+                    <>
+                      <div className="my-1 border-t border-slate-100" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          pushHistory(nodes, edges, strokes)
+                          setNodes([])
+                          setEdges([])
+                          setStrokes([])
+                          setSelectedNodeId(null)
+                          setSelectedEdgeId(null)
+                          setBoardMenuOpen(false)
+                        }}
+                        className="flex w-full items-center rounded-lg px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                      >
+                        Xóa sạch bảng vẽ
+                      </button>
+                    </>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
           {/* ─── FLOATING TOP-CENTER: TOOL DOCK ─── */}
@@ -1606,31 +1617,50 @@ export function KnowledgeCanvasEditor({
                 const Icon = t.icon
                 const active = tool === t.id
                 return (
-                  <button
+                  <motion.button
                     key={t.id}
                     type="button"
+                    whileTap={{ scale: 0.9 }}
+                    transition={springs.snappy}
                     title={`${t.label} (${t.shortcut})`}
                     onClick={() => {
                       setTool(t.id)
                       setConnectingFromId(null)
                     }}
                     className={cn(
-                      "flex h-7 w-7 items-center justify-center rounded-lg transition-colors cursor-pointer",
+                      "relative flex h-7 w-7 items-center justify-center rounded-lg transition-colors cursor-pointer",
                       active
-                        ? "bg-slate-900 text-white shadow-2xs"
+                        ? "text-white"
                         : "text-slate-600 hover:bg-slate-100 hover:text-slate-950",
                     )}
                   >
-                    <Icon className="h-3.5 w-3.5" />
-                  </button>
+                    {active && (
+                      <motion.span
+                        layoutId="kb-canvas-tool-pill"
+                        transition={springs.indicator}
+                        className="absolute inset-0 rounded-lg bg-slate-900 shadow-2xs"
+                      />
+                    )}
+                    <Icon className="relative z-10 h-3.5 w-3.5" />
+                  </motion.button>
                 )
               })}
             </div>
           )}
 
-          {/* ─── FLOATING CONTEXTUAL FORMAT BAR (Compact Horizontal Pill, No Cramped Sidebar!) ─── */}
-          {isInteractiveEdit && (selectedNode || selectedEdge) && (
-            <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200/90 bg-white/95 px-2.5 py-1.5 shadow-lg backdrop-blur-md text-xs max-w-[calc(100%-2rem)]">
+          {/* ─── FLOATING CONTEXTUAL FORMAT BAR & IDLE HELPER HINT ─── */}
+          {isInteractiveEdit && (
+            <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-30 flex max-w-[calc(100%-2rem)] justify-center">
+              <AnimatePresence mode="wait">
+                {selectedNode || selectedEdge ? (
+                  <motion.div
+                    key="canvas-format-bar"
+                    initial={{ opacity: 0, y: -6, scale: 0.96 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.96 }}
+                    transition={springs.popover}
+                    className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-xl border border-slate-200/90 bg-white/95 px-2.5 py-1.5 shadow-lg backdrop-blur-md text-xs"
+                  >
               {selectedNode && (() => {
                 const v = resolveNodeVisuals(selectedNode)
                 return (
@@ -1796,23 +1826,38 @@ export function KnowledgeCanvasEditor({
                   </button>
                 </>
               )}
-            </div>
-          )}
-
-          {/* Gentle 1-line helper hint when idle */}
-          {isInteractiveEdit && !selectedNode && !selectedEdge && (
-            <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-20 hidden md:flex items-center rounded-full border border-slate-200/80 bg-white/85 px-3 py-1 text-[11px] text-slate-500 shadow-2xs backdrop-blur-xs whitespace-nowrap">
-              Nhấp đúp nền trống để thêm ghi chú · Bấm dấu + quanh khối để nối bước tiếp theo · Nhấp đúp khối để sửa chữ
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key="canvas-idle-hint"
+                    initial={{ opacity: 0, y: -4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.16, ease: easings.easeOutCubic }}
+                    className="hidden md:flex items-center rounded-full border border-slate-200/80 bg-white/85 px-3 py-1 text-[11px] text-slate-500 shadow-2xs backdrop-blur-xs whitespace-nowrap"
+                  >
+                    Nhấp đúp nền trống để thêm ghi chú · Bấm dấu + quanh khối để nối bước tiếp theo · Nhấp đúp khối để sửa chữ
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
           )}
 
           {/* ─── FLOATING TOP-RIGHT: SHORTCUTS BUTTON ─── */}
           <div className="absolute top-3.5 right-3.5 z-30 flex items-center gap-2">
-            {connectingFromId && (
-              <span className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700 shadow-xs">
-                Chọn khối đích để nối (Esc để hủy)
-              </span>
-            )}
+            <AnimatePresence>
+              {connectingFromId && (
+                <motion.span
+                  initial={{ opacity: 0, x: 10, scale: 0.95 }}
+                  animate={{ opacity: 1, x: 0, scale: 1 }}
+                  exit={{ opacity: 0, x: 8, scale: 0.95 }}
+                  transition={springs.snappy}
+                  className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700 shadow-xs"
+                >
+                  Chọn khối đích để nối (Esc để hủy)
+                </motion.span>
+              )}
+            </AnimatePresence>
             <button
               type="button"
               onClick={() => setShortcutsOpen(true)}
@@ -1926,38 +1971,47 @@ export function KnowledgeCanvasEditor({
           {/* ─── FLOATING BOTTOM-RIGHT: FRAME STEPPER ─── */}
           {frames.length > 0 && (
             <div className="absolute right-3.5 bottom-3.5 z-30">
-              {frameMenuOpen && (
-                <div className="mb-2 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl text-xs">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      fitWholeBoard()
-                      setFrameMenuOpen(false)
-                    }}
-                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 cursor-pointer"
+              <AnimatePresence>
+                {frameMenuOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.95, y: 6 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.95, y: 6 }}
+                    transition={springs.popover}
+                    style={{ transformOrigin: "bottom right" }}
+                    className="mb-2 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl text-xs"
                   >
-                    <span>Toàn bộ Board</span>
-                    <span className="text-[10px] text-slate-400">{nonFrameItems.length}</span>
-                  </button>
-                  <div className="my-1 border-t border-slate-100" />
-                  {frames.map((fr, idx) => (
                     <button
-                      key={fr.id}
                       type="button"
                       onClick={() => {
-                        focusFrame(fr, idx)
+                        fitWholeBoard()
                         setFrameMenuOpen(false)
                       }}
                       className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 cursor-pointer"
                     >
-                      <span className="truncate">{fr.label}</span>
-                      <span className="text-[10px] text-slate-400">
-                        {(membersByFrameId[fr.id] || []).length}
-                      </span>
+                      <span>Toàn bộ Board</span>
+                      <span className="text-[10px] text-slate-400">{nonFrameItems.length}</span>
                     </button>
-                  ))}
-                </div>
-              )}
+                    <div className="my-1 border-t border-slate-100" />
+                    {frames.map((fr, idx) => (
+                      <button
+                        key={fr.id}
+                        type="button"
+                        onClick={() => {
+                          focusFrame(fr, idx)
+                          setFrameMenuOpen(false)
+                        }}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 cursor-pointer"
+                      >
+                        <span className="truncate">{fr.label}</span>
+                        <span className="text-[10px] text-slate-400">
+                          {(membersByFrameId[fr.id] || []).length}
+                        </span>
+                      </button>
+                    ))}
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               <div className="flex h-8 items-center rounded-lg border border-slate-200/90 bg-white/95 shadow-sm backdrop-blur-md">
                 <button
@@ -1996,50 +2050,60 @@ export function KnowledgeCanvasEditor({
         </section>
 
         {/* ─── RIGHT DOCKED BOARD PANEL (Clean Light Mode) ─── */}
-        {panelOpen && (
-          <aside className="flex w-72 shrink-0 flex-col border-l border-slate-200/90 bg-white">
-            <div className="shrink-0 border-b border-slate-100 p-2">
-              <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-0.5 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setPanelTab("frames")}
-                  className={cn(
-                    "rounded-md py-1 font-medium transition-colors cursor-pointer",
-                    panelTab === "frames"
-                      ? "bg-white text-slate-900 shadow-2xs"
-                      : "text-slate-500 hover:text-slate-900",
-                  )}
-                >
-                  Frames
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPanelTab("library")}
-                  className={cn(
-                    "rounded-md py-1 font-medium transition-colors cursor-pointer",
-                    panelTab === "library"
-                      ? "bg-white text-slate-900 shadow-2xs"
-                      : "text-slate-500 hover:text-slate-900",
-                  )}
-                >
-                  {readOnly ? "Tổng quan" : "Mẫu & Khối"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPanelTab("settings")}
-                  className={cn(
-                    "rounded-md py-1 font-medium transition-colors cursor-pointer",
-                    panelTab === "settings"
-                      ? "bg-white text-slate-900 shadow-2xs"
-                      : "text-slate-500 hover:text-slate-900",
-                  )}
-                >
-                  {readOnly ? "Ghi chú" : "Cài đặt"}
-                </button>
-              </div>
-            </div>
+        <AnimatePresence initial={false}>
+          {panelOpen && (
+            <motion.aside
+              initial={{ width: 0, opacity: 0 }}
+              animate={{ width: 288, opacity: 1 }}
+              exit={{ width: 0, opacity: 0 }}
+              transition={springs.gentle}
+              className="shrink-0 overflow-hidden border-l border-slate-200/90 bg-white"
+            >
+              <div className="flex h-full w-72 flex-col">
+                <div className="shrink-0 border-b border-slate-100 p-2">
+                  <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-0.5 text-xs">
+                    {(
+                      [
+                        { id: "frames", label: "Frames" },
+                        { id: "library", label: readOnly ? "Tổng quan" : "Mẫu & Khối" },
+                        { id: "settings", label: readOnly ? "Ghi chú" : "Cài đặt" },
+                      ] as const
+                    ).map((tab) => {
+                      const active = panelTab === tab.id
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setPanelTab(tab.id)}
+                          className={cn(
+                            "relative rounded-md py-1 font-medium transition-colors cursor-pointer",
+                            active ? "text-slate-900" : "text-slate-500 hover:text-slate-900",
+                          )}
+                        >
+                          {active && (
+                            <motion.span
+                              layoutId="kb-canvas-panel-tab"
+                              transition={springs.indicator}
+                              className="absolute inset-0 rounded-md bg-white shadow-2xs"
+                            />
+                          )}
+                          <span className="relative z-10">{tab.label}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 text-xs">
+                <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 text-xs">
+                  <AnimatePresence mode="wait">
+                    <motion.div
+                      key={panelTab}
+                      initial={{ opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={{ duration: 0.14, ease: easings.easeOutCubic }}
+                      className="space-y-3"
+                    >
               {panelTab === "frames" && (
                 <>
                   <div className="relative">
@@ -2353,21 +2417,34 @@ export function KnowledgeCanvasEditor({
                   )}
                 </div>
               )}
-            </div>
-          </aside>
-        )}
+                    </motion.div>
+                  </AnimatePresence>
+                </div>
+              </div>
+            </motion.aside>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* ─── EXPORT MODAL (Light Mode) ─── */}
-      {exportModalOpen && (
-        <div
-          onClick={() => setExportModalOpen(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-2xl space-y-4"
+      <AnimatePresence>
+        {exportModalOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            onClick={() => setExportModalOpen(false)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs"
           >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 8 }}
+              transition={springs.modal}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-2xl space-y-4"
+            >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-sm font-bold text-slate-900">Export Board</h3>
               <button
@@ -2480,54 +2557,65 @@ export function KnowledgeCanvasEditor({
                 {exporting ? "Đang xuất..." : "Tải xuống"}
               </Button>
             </div>
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* ─── KEYBOARD SHORTCUTS MODAL (Light Mode) ─── */}
-      {shortcutsOpen && (
-        <div
-          onClick={() => setShortcutsOpen(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-2xl space-y-4 text-xs"
+      <AnimatePresence>
+        {shortcutsOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            onClick={() => setShortcutsOpen(false)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs"
           >
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-sm font-bold text-slate-900">Phím tắt & Thao tác nhanh</h3>
-              <button
-                type="button"
-                onClick={() => setShortcutsOpen(false)}
-                className="text-slate-400 hover:text-slate-700 cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-x-6 gap-y-2">
-              {[
-                ["Nhấp đúp nền", "Thêm Sticky Note"],
-                ["Nhấn + trên khối", "Tạo & nối bước mới"],
-                ["Kéo + sang khối khác", "Nối mũi tên nhanh"],
-                ["Nhấp đúp khối", "Sửa chữ trực tiếp"],
-                ["H / V", "Kéo trang / Chọn"],
-                ["S / R / D", "Sticky / Bước / Thoi"],
-                ["A / P / T", "Mũi tên / Vẽ / Chữ"],
-                ["Shift + 1", "Vừa màn hình"],
-                ["Ctrl + Z", "Hoàn tác"],
-                ["Delete", "Xóa khối đã chọn"],
-              ].map(([key, desc]) => (
-                <div key={key} className="flex items-center justify-between gap-2 py-0.5">
-                  <span className="text-slate-600">{desc}</span>
-                  <kbd className="rounded bg-slate-100 border border-slate-200 px-1.5 py-0.5 font-mono text-[10px] text-slate-700">
-                    {key}
-                  </kbd>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 8 }}
+              transition={springs.modal}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-2xl space-y-4 text-xs"
+            >
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 className="text-sm font-bold text-slate-900">Phím tắt & Thao tác nhanh</h3>
+                <button
+                  type="button"
+                  onClick={() => setShortcutsOpen(false)}
+                  className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-x-6 gap-y-2">
+                {[
+                  ["Nhấp đúp nền", "Thêm Sticky Note"],
+                  ["Nhấn + trên khối", "Tạo & nối bước mới"],
+                  ["Kéo + sang khối khác", "Nối mũi tên nhanh"],
+                  ["Nhấp đúp khối", "Sửa chữ trực tiếp"],
+                  ["H / V", "Kéo trang / Chọn"],
+                  ["S / R / D", "Sticky / Bước / Thoi"],
+                  ["A / P / T", "Mũi tên / Vẽ / Chữ"],
+                  ["Shift + 1", "Vừa màn hình"],
+                  ["Ctrl + Z", "Hoàn tác"],
+                  ["Delete", "Xóa khối đã chọn"],
+                ].map(([key, desc]) => (
+                  <div key={key} className="flex items-center justify-between gap-2 py-0.5">
+                    <span className="text-slate-600">{desc}</span>
+                    <kbd className="rounded bg-slate-100 border border-slate-200 px-1.5 py-0.5 font-mono text-[10px] text-slate-700">
+                      {key}
+                    </kbd>
+                  </div>
+                ))}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

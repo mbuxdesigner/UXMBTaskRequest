@@ -1,4 +1,5 @@
 import React, { useState } from "react"
+import { motion, AnimatePresence } from "framer-motion"
 import { Lock, MessageSquare, Send, Trash2, Unlock } from "lucide-react"
 import type { UserSession } from "@/services/otpAuthService"
 import type { KnowledgeComment, KnowledgeItem } from "@/types/knowledge"
@@ -10,6 +11,7 @@ import {
 import { UserAvatar } from "@/components/common/UserAvatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { springs } from "@/lib/motion"
 
 interface KnowledgeCommentsSectionProps {
   item: KnowledgeItem
@@ -80,6 +82,7 @@ export function KnowledgeCommentsSection({
             type="button"
             variant="outline"
             size="sm"
+            tactile
             onClick={() => onToggleLock(!item.commentsLocked)}
             className="h-8 gap-1.5 text-xs"
           >
@@ -124,6 +127,7 @@ export function KnowledgeCommentsSection({
               <Button
                 type="submit"
                 size="sm"
+                tactile
                 disabled={!draft.trim() || submitting}
                 className="h-8 gap-1.5 bg-slate-900 text-white hover:bg-slate-800 text-xs"
               >
@@ -145,44 +149,54 @@ export function KnowledgeCommentsSection({
         </p>
       ) : (
         <div className="divide-y divide-slate-100">
-          {comments.map((c) => {
-            const canDelete = canDeleteKnowledgeComment(session, c)
-            return (
-              <div key={c.id} className="py-3 flex items-start gap-3 group">
-                <UserAvatar
-                  name={c.authorName}
-                  avatarUrl={c.authorAvatar}
-                  size="sm"
-                />
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-xs font-semibold text-slate-900 truncate">
-                        {c.authorName}
-                      </span>
-                      <Badge variant="secondary" size="xs">{c.authorRole}</Badge>
-                      <span className="text-[11px] text-slate-400">
-                        {formatCommentTime(c.createdAt)}
-                      </span>
+          <AnimatePresence initial={false}>
+            {comments.map((c) => {
+              const canDelete = canDeleteKnowledgeComment(session, c)
+              return (
+                <motion.div
+                  key={c.id}
+                  layout="position"
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6, scale: 0.97 }}
+                  transition={springs.snappy}
+                  className="py-3 flex items-start gap-3 group"
+                >
+                  <UserAvatar
+                    name={c.authorName}
+                    avatarUrl={c.authorAvatar}
+                    size="sm"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-xs font-semibold text-slate-900 truncate">
+                          {c.authorName}
+                        </span>
+                        <Badge variant="secondary" size="xs">{c.authorRole}</Badge>
+                        <span className="text-[11px] text-slate-400">
+                          {formatCommentTime(c.createdAt)}
+                        </span>
+                      </div>
+                      {canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteComment(c.id)}
+                          title="Xóa bình luận"
+                          className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-600 p-1 rounded transition-all cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
-                    {canDelete && (
-                      <button
-                        type="button"
-                        onClick={() => onDeleteComment(c.id)}
-                        title="Xóa bình luận"
-                        className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-600 p-1 rounded transition-all cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    )}
+                    <p className="mt-1 text-xs sm:text-[13px] text-slate-700 whitespace-pre-wrap leading-relaxed">
+                      {c.content}
+                    </p>
                   </div>
-                  <p className="mt-1 text-xs sm:text-[13px] text-slate-700 whitespace-pre-wrap leading-relaxed">
-                    {c.content}
-                  </p>
-                </div>
-              </div>
-            )
-          })}
+                </motion.div>
+              )
+            })}
+          </AnimatePresence>
         </div>
       )}
     </section>

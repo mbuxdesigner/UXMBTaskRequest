@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react"
+import { motion } from "framer-motion"
 import {
   BarChart,
   Bar,
@@ -25,6 +26,7 @@ import { isTaskCompleted, getTaskDeadline, getTaskPlannedDate } from "@/lib/desi
 import { getRequestDisplayTitle, type UXRequest } from "@/data/mockData"
 import { Badge } from "@/components/ui/badge"
 import { UserAvatar } from "@/components/common/UserAvatar"
+import { springs, staggerContainerVariants, staggerItemVariants } from "@/lib/motion"
 
 const PIE_COLORS = ["#3B82F6", "#10B981", "#F59E0B", "#8B5CF6", "#EC4899", "#64748B"]
 
@@ -154,26 +156,46 @@ export default function UxPerformanceDashboard() {
       </div>
 
       {/* 4 KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+      <motion.div
+        variants={staggerContainerVariants}
+        initial="hidden"
+        animate="visible"
+        className="grid grid-cols-2 lg:grid-cols-4 gap-3.5"
+      >
+        <motion.div
+          variants={staggerItemVariants}
+          whileHover={{ y: -2 }}
+          transition={springs.snappy}
+          className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs"
+        >
           <div className="flex items-center justify-between text-xs font-medium text-slate-500">
             <span>Tổng bài toán</span>
             <Layers className="h-4 w-4 text-blue-600" />
           </div>
           <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">{stats.total}</div>
           <p className="mt-1 text-[11px] text-slate-500">Toàn bộ yêu cầu ghi nhận</p>
-        </div>
+        </motion.div>
 
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+        <motion.div
+          variants={staggerItemVariants}
+          whileHover={{ y: -2 }}
+          transition={springs.snappy}
+          className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs"
+        >
           <div className="flex items-center justify-between text-xs font-medium text-slate-500">
             <span>Đang triển khai</span>
             <Activity className="h-4 w-4 text-amber-600" />
           </div>
           <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">{stats.active}</div>
           <p className="mt-1 text-[11px] text-slate-500">Task chưa hoàn thành</p>
-        </div>
+        </motion.div>
 
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+        <motion.div
+          variants={staggerItemVariants}
+          whileHover={{ y: -2 }}
+          transition={springs.snappy}
+          className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs"
+        >
           <div className="flex items-center justify-between text-xs font-medium text-slate-500">
             <span>Đã hoàn thành</span>
             <CheckCircle2 className="h-4 w-4 text-emerald-600" />
@@ -183,9 +205,14 @@ export default function UxPerformanceDashboard() {
             <Badge variant="success" size="xs">{stats.completionPct}%</Badge>
           </div>
           <p className="mt-1 text-[11px] text-slate-500">Tỷ lệ đóng bài toán</p>
-        </div>
+        </motion.div>
 
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+        <motion.div
+          variants={staggerItemVariants}
+          whileHover={{ y: -2 }}
+          transition={springs.snappy}
+          className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs"
+        >
           <div className="flex items-center justify-between text-xs font-medium text-slate-500">
             <span>Đã có lịch / Hạn</span>
             <CalendarCheck2 className="h-4 w-4 text-violet-600" />
@@ -195,11 +222,16 @@ export default function UxPerformanceDashboard() {
             <Badge variant="purple" size="xs">{stats.scheduledPct}%</Badge>
           </div>
           <p className="mt-1 text-[11px] text-slate-500">Trong số task đang làm</p>
-        </div>
-      </div>
+        </motion.div>
+      </motion.div>
 
       {/* Charts Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ ...springs.gentle, delay: 0.08 }}
+        className="grid grid-cols-1 lg:grid-cols-12 gap-4"
+      >
         <div className="lg:col-span-7 rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-5 shadow-2xs">
           <div className="mb-4 flex items-center justify-between">
             <div>
@@ -262,10 +294,15 @@ export default function UxPerformanceDashboard() {
             ))}
           </div>
         </div>
-      </div>
+      </motion.div>
 
       {/* Designer Workload & Highlight */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ ...springs.gentle, delay: 0.14 }}
+        className="grid grid-cols-1 lg:grid-cols-12 gap-4"
+      >
         <div className="lg:col-span-7 rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-5 shadow-2xs">
           <div className="mb-3 flex items-center gap-2">
             <Users className="h-4 w-4 text-slate-700" />
@@ -318,7 +355,7 @@ export default function UxPerformanceDashboard() {
             )}
           </div>
         </div>
-      </div>
+      </motion.div>
     </div>
   )
 }

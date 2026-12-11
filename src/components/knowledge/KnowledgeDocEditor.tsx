@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from "react"
+import { motion, AnimatePresence } from "framer-motion"
 import {
   ArrowLeft,
   Bot,
@@ -29,6 +30,7 @@ import { KnowledgeVisibilityControl } from "./KnowledgeVisibilityControl"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { toast } from "@/components/ui/toast"
+import { easings, springs } from "@/lib/motion"
 import { cn } from "@/lib/utils"
 
 interface KnowledgeDocEditorProps {
@@ -51,8 +53,10 @@ function SettingSwitch({
   hint?: string
 }) {
   return (
-    <button
+    <motion.button
       type="button"
+      whileTap={{ scale: 0.985 }}
+      transition={springs.snappy}
       onClick={() => onChange(!checked)}
       className="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/60 px-3 py-2.5 text-left hover:bg-slate-100/70 transition-colors cursor-pointer"
     >
@@ -67,18 +71,17 @@ function SettingSwitch({
         aria-checked={checked}
         role="switch"
         className={cn(
-          "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors",
-          checked ? "bg-slate-900" : "bg-slate-300",
+          "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors",
+          checked ? "justify-end bg-slate-900" : "justify-start bg-slate-300",
         )}
       >
-        <span
-          className={cn(
-            "inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform",
-            checked ? "translate-x-4.5" : "translate-x-1",
-          )}
+        <motion.span
+          layout
+          transition={springs.snappy}
+          className="inline-block h-4 w-4 rounded-full bg-white shadow-xs"
         />
       </span>
-    </button>
+    </motion.button>
   )
 }
 
@@ -184,6 +187,7 @@ export function KnowledgeDocEditor({
             type="button"
             variant="outline"
             size="sm"
+            tactile
             onClick={onCancel}
             className="h-8 gap-1.5 text-xs cursor-pointer"
           >
@@ -208,20 +212,26 @@ export function KnowledgeDocEditor({
               ] as const
             ).map((m) => {
               const Icon = m.icon
+              const active = mode === m.id
               return (
                 <button
                   key={m.id}
                   type="button"
                   onClick={() => setMode(m.id)}
                   className={cn(
-                    "inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer transition-all",
-                    mode === m.id
-                      ? "bg-white text-slate-900 shadow-2xs"
-                      : "text-slate-600 hover:text-slate-900",
+                    "relative inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer transition-colors",
+                    active ? "text-slate-900" : "text-slate-600 hover:text-slate-900",
                   )}
                 >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{m.label}</span>
+                  {active && (
+                    <motion.span
+                      layoutId="kb-doc-editor-mode-pill"
+                      transition={springs.indicator}
+                      className="absolute inset-0 rounded-md bg-white shadow-2xs"
+                    />
+                  )}
+                  <Icon className="relative z-10 h-3.5 w-3.5" />
+                  <span className="relative z-10">{m.label}</span>
                 </button>
               )
             })}
@@ -231,6 +241,7 @@ export function KnowledgeDocEditor({
             type="button"
             variant="outline"
             size="sm"
+            tactile
             onClick={() => setSettingsOpen((v) => !v)}
             className={cn(
               "h-8 gap-1.5 text-xs cursor-pointer",
@@ -245,6 +256,7 @@ export function KnowledgeDocEditor({
             type="button"
             variant="outline"
             size="sm"
+            tactile
             disabled={saving}
             onClick={() => handleSubmit("draft")}
             className="h-8 gap-1.5 text-xs cursor-pointer"
@@ -255,6 +267,7 @@ export function KnowledgeDocEditor({
           <Button
             type="button"
             size="sm"
+            tactile
             disabled={saving}
             onClick={() => handleSubmit("published")}
             className="h-8 gap-1.5 bg-slate-900 text-white hover:bg-slate-800 text-xs cursor-pointer"
@@ -281,39 +294,53 @@ export function KnowledgeDocEditor({
       {/* 2-Column Editorial Studio */}
       <div className="flex flex-col xl:flex-row items-start gap-5">
         {/* LEFT: Clean Document Sheet */}
-        <div className="flex-1 min-w-0 w-full rounded-2xl border border-slate-200/80 bg-white shadow-2xs overflow-visible min-h-[calc(100vh-148px)]">
-          {coverUrl && (
-            <div className="group relative h-44 sm:h-56 w-full overflow-hidden rounded-t-2xl border-b border-slate-100 bg-slate-100">
-              <img
-                src={coverUrl}
-                alt={title || "Cover"}
-                className="size-full object-cover"
-              />
-              <div className="absolute top-3 right-3 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                <button
-                  type="button"
-                  disabled={uploadingCover}
-                  onClick={() => coverInputRef.current?.click()}
-                  className="inline-flex items-center gap-1 rounded-lg bg-black/65 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-md hover:bg-black/80 cursor-pointer"
-                >
-                  {uploadingCover ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <ImagePlus className="h-3.5 w-3.5" />
-                  )}
-                  <span>Đổi ảnh bìa</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCoverUrl("")}
-                  className="inline-flex items-center gap-1 rounded-lg bg-black/65 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-md hover:bg-rose-600 cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>Xóa</span>
-                </button>
-              </div>
-            </div>
-          )}
+        <motion.div
+          layout="position"
+          transition={springs.gentle}
+          className="flex-1 min-w-0 w-full rounded-2xl border border-slate-200/80 bg-white shadow-2xs overflow-visible min-h-[calc(100vh-148px)]"
+        >
+          <AnimatePresence initial={false}>
+            {coverUrl && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.22, ease: easings.easeOutCubic }}
+                className="overflow-hidden rounded-t-2xl"
+              >
+                <div className="group relative h-44 sm:h-56 w-full overflow-hidden border-b border-slate-100 bg-slate-100">
+                  <img
+                    src={coverUrl}
+                    alt={title || "Cover"}
+                    className="size-full object-cover"
+                  />
+                  <div className="absolute top-3 right-3 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <button
+                      type="button"
+                      disabled={uploadingCover}
+                      onClick={() => coverInputRef.current?.click()}
+                      className="inline-flex items-center gap-1 rounded-lg bg-black/65 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-md hover:bg-black/80 cursor-pointer"
+                    >
+                      {uploadingCover ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <ImagePlus className="h-3.5 w-3.5" />
+                      )}
+                      <span>Đổi ảnh bìa</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCoverUrl("")}
+                      className="inline-flex items-center gap-1 rounded-lg bg-black/65 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-md hover:bg-rose-600 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Xóa</span>
+                    </button>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           <div className="mx-auto w-full max-w-[760px] px-6 sm:px-14 py-8 sm:py-10">
             {!coverUrl && (
@@ -355,40 +382,57 @@ export function KnowledgeDocEditor({
             <div className="my-5 border-t border-slate-100" />
 
             {/* Main Editor Area */}
-            {mode === "notion" && (
-              <NotionBlockEditor
-                value={content}
-                onChange={setContent}
-                onUploadImage={uploadDriveImage}
-              />
-            )}
-
-            {mode === "markdown" && (
-              <textarea
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                placeholder="# Tiêu đề mục&#10;&#10;Viết nội dung Markdown tại đây..."
-                className="w-full min-h-[480px] rounded-xl border border-slate-200 bg-slate-50/40 p-5 font-mono text-xs sm:text-[13px] text-slate-800 leading-relaxed focus:bg-white focus:border-slate-400 focus:outline-none resize-y"
-              />
-            )}
-
-            {mode === "preview" && (
-              <div className="pt-2">
-                {content.trim() ? (
-                  <KnowledgeDocRenderer markdown={content} variant="editorial" />
-                ) : (
-                  <p className="text-sm text-slate-400 italic">
-                    Chưa có nội dung để xem trước...
-                  </p>
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={mode}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.16, ease: easings.easeOutCubic }}
+              >
+                {mode === "notion" && (
+                  <NotionBlockEditor
+                    value={content}
+                    onChange={setContent}
+                    onUploadImage={uploadDriveImage}
+                  />
                 )}
-              </div>
-            )}
+
+                {mode === "markdown" && (
+                  <textarea
+                    value={content}
+                    onChange={(e) => setContent(e.target.value)}
+                    placeholder="# Tiêu đề mục&#10;&#10;Viết nội dung Markdown tại đây..."
+                    className="w-full min-h-[480px] rounded-xl border border-slate-200 bg-slate-50/40 p-5 font-mono text-xs sm:text-[13px] text-slate-800 leading-relaxed focus:bg-white focus:border-slate-400 focus:outline-none resize-y"
+                  />
+                )}
+
+                {mode === "preview" && (
+                  <div className="pt-2">
+                    {content.trim() ? (
+                      <KnowledgeDocRenderer markdown={content} variant="editorial" />
+                    ) : (
+                      <p className="text-sm text-slate-400 italic">
+                        Chưa có nội dung để xem trước...
+                      </p>
+                    )}
+                  </div>
+                )}
+              </motion.div>
+            </AnimatePresence>
           </div>
-        </div>
+        </motion.div>
 
         {/* RIGHT: Docked Settings Panel */}
-        {settingsOpen && (
-          <aside className="w-full xl:w-80 shrink-0 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs space-y-5 xl:sticky xl:top-16">
+        <AnimatePresence initial={false}>
+          {settingsOpen && (
+            <motion.aside
+              initial={{ opacity: 0, x: 20, scale: 0.98 }}
+              animate={{ opacity: 1, x: 0, scale: 1 }}
+              exit={{ opacity: 0, x: 16, scale: 0.98 }}
+              transition={springs.gentle}
+              className="w-full xl:w-80 shrink-0 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs space-y-5 xl:sticky xl:top-16"
+            >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
                 Cài đặt bài viết
@@ -451,21 +495,28 @@ export function KnowledgeDocEditor({
               <label className="block text-xs font-semibold text-slate-700">Tags</label>
               {tags.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
-                  {tags.map((tag) => (
-                    <span
-                      key={tag}
-                      className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700"
-                    >
-                      <span>#{tag}</span>
-                      <button
-                        type="button"
-                        onClick={() => setTags(tags.filter((t) => t !== tag))}
-                        className="text-slate-400 hover:text-slate-800 cursor-pointer"
+                  <AnimatePresence mode="popLayout">
+                    {tags.map((tag) => (
+                      <motion.span
+                        key={tag}
+                        layout
+                        initial={{ opacity: 0, scale: 0.85 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.85 }}
+                        transition={springs.snappy}
+                        className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700"
                       >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </span>
-                  ))}
+                        <span>#{tag}</span>
+                        <button
+                          type="button"
+                          onClick={() => setTags(tags.filter((t) => t !== tag))}
+                          className="text-slate-400 hover:text-slate-800 cursor-pointer"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </motion.span>
+                    ))}
+                  </AnimatePresence>
                 </div>
               )}
               <input
@@ -521,8 +572,9 @@ export function KnowledgeDocEditor({
                 }}
               />
             </div>
-          </aside>
-        )}
+            </motion.aside>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   )

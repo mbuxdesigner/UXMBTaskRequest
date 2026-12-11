@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react"
+import { motion, AnimatePresence } from "framer-motion"
 import { Bot, MessageSquare, Pin, Shield, Users } from "lucide-react"
 import { UserAvatar } from "@/components/common/UserAvatar"
+import { springs, staggerItemVariants } from "@/lib/motion"
 import { cn } from "@/lib/utils"
 import type { KnowledgeItemMeta, KnowledgeType } from "@/types/knowledge"
 
@@ -180,11 +182,16 @@ export function KnowledgeEditorialCard({
   const typeMeta = TYPE_LABEL_AND_DOT[item.type]
 
   return (
-    <article
+    <motion.article
+      layout="position"
+      variants={staggerItemVariants}
+      whileHover={{ y: -4 }}
+      whileTap={{ scale: 0.985 }}
+      transition={springs.snappy}
       onClick={onOpen}
       style={{ backgroundColor: `rgb(${r}, ${g}, ${b})` }}
       className={cn(
-        "group relative isolate flex w-full aspect-[4/4.3] sm:aspect-[4/4.6] min-h-[18.5rem] flex-col overflow-hidden rounded-2xl border border-black/10 p-0 shadow-sm hover:shadow-md transition-shadow cursor-pointer",
+        "group relative isolate flex w-full aspect-[4/4.3] sm:aspect-[4/4.6] min-h-[18.5rem] flex-col overflow-hidden rounded-2xl border border-black/10 p-0 shadow-sm hover:shadow-md transition-[box-shadow,background-color] duration-500 cursor-pointer",
         item.pinned && "ring-1 ring-amber-400/50",
       )}
     >
@@ -211,7 +218,7 @@ export function KnowledgeEditorialCard({
       {/* Photo-extracted color gradient scrim */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
+        className="pointer-events-none absolute inset-0 transition-opacity duration-500"
         style={{
           background: `linear-gradient(to bottom, rgba(${r},${g},${b},0.04) 0%, rgba(${r},${g},${b},0.18) 42%, rgba(${r},${g},${b},0.78) 72%, rgba(${r},${g},${b},0.96) 100%)`,
         }}
@@ -227,42 +234,62 @@ export function KnowledgeEditorialCard({
           </span>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {item.pinned ? (
-              canPin && onTogglePin ? (
-                <button
-                  type="button"
-                  title="Bỏ ghim bài viết"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onTogglePin()
-                  }}
-                  className="inline-flex items-center gap-1 rounded-full bg-amber-400/95 hover:bg-amber-300 px-2 py-0.5 text-[10px] font-semibold text-slate-950 shadow-xs cursor-pointer transition-colors"
-                >
-                  <Pin className="h-2.5 w-2.5" />
-                  <span>Đã ghim</span>
-                </button>
+            <AnimatePresence mode="wait" initial={false}>
+              {item.pinned ? (
+                canPin && onTogglePin ? (
+                  <motion.button
+                    key="pinned-btn"
+                    type="button"
+                    title="Bỏ ghim bài viết"
+                    initial={{ opacity: 0, scale: 0.85 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.85 }}
+                    whileHover={{ scale: 1.06 }}
+                    whileTap={{ scale: 0.88 }}
+                    transition={springs.snappy}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onTogglePin()
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full bg-amber-400/95 hover:bg-amber-300 px-2 py-0.5 text-[10px] font-semibold text-slate-950 shadow-xs cursor-pointer transition-colors"
+                  >
+                    <Pin className="h-2.5 w-2.5" />
+                    <span>Đã ghim</span>
+                  </motion.button>
+                ) : (
+                  <motion.span
+                    key="pinned-badge"
+                    initial={{ opacity: 0, scale: 0.85 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.85 }}
+                    transition={springs.snappy}
+                    className="inline-flex items-center gap-1 rounded-full bg-amber-400/95 px-2 py-0.5 text-[10px] font-semibold text-slate-950 shadow-xs"
+                  >
+                    <Pin className="h-2.5 w-2.5" />
+                    <span>Đã ghim</span>
+                  </motion.span>
+                )
               ) : (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/95 px-2 py-0.5 text-[10px] font-semibold text-slate-950 shadow-xs">
-                  <Pin className="h-2.5 w-2.5" />
-                  <span>Đã ghim</span>
-                </span>
-              )
-            ) : (
-              canPin &&
-              onTogglePin && (
-                <button
-                  type="button"
-                  title="Ghim bài viết lên đầu"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onTogglePin()
-                  }}
-                  className="opacity-0 group-hover:opacity-100 inline-flex items-center justify-center rounded-full border border-white/20 bg-black/45 p-1 text-white/90 hover:bg-amber-400 hover:text-slate-950 hover:border-amber-300 backdrop-blur-md transition-all cursor-pointer"
-                >
-                  <Pin className="h-3 w-3" />
-                </button>
-              )
-            )}
+                canPin &&
+                onTogglePin && (
+                  <motion.button
+                    key="pin-action-btn"
+                    type="button"
+                    title="Ghim bài viết lên đầu"
+                    whileHover={{ scale: 1.08 }}
+                    whileTap={{ scale: 0.88 }}
+                    transition={springs.snappy}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onTogglePin()
+                    }}
+                    className="opacity-0 group-hover:opacity-100 inline-flex items-center justify-center rounded-full border border-white/20 bg-black/45 p-1 text-white/90 hover:bg-amber-400 hover:text-slate-950 hover:border-amber-300 backdrop-blur-md transition-all cursor-pointer"
+                  >
+                    <Pin className="h-3 w-3" />
+                  </motion.button>
+                )
+              )}
+            </AnimatePresence>
             {item.status === "draft" && (
               <span className="rounded-full bg-amber-400/95 px-2 py-0.5 text-[10px] font-semibold text-slate-950 shadow-xs">
                 Nháp
@@ -329,6 +356,6 @@ export function KnowledgeEditorialCard({
           </div>
         </div>
       </div>
-    </article>
+    </motion.article>
   )
 }
