@@ -70,8 +70,12 @@ import { cn } from "@/lib/utils"
 interface KnowledgeCanvasEditorProps {
   initialItem: KnowledgeItem
   readOnly: boolean
+  fullViewport?: boolean
+  onBack?: () => void
   onCancel?: () => void
   onSave?: (updated: KnowledgeItem) => Promise<void>
+  headerRightExtra?: React.ReactNode
+  overlaySheet?: React.ReactNode
 }
 
 type ToolMode =
@@ -118,8 +122,12 @@ const TOOL_ITEMS: Array<{
 export function KnowledgeCanvasEditor({
   initialItem,
   readOnly,
+  fullViewport = false,
+  onBack,
   onCancel,
   onSave,
+  headerRightExtra,
+  overlaySheet,
 }: KnowledgeCanvasEditorProps) {
   const [title, setTitle] = useState(initialItem.title)
   const [summary, setSummary] = useState(initialItem.summary)
@@ -182,9 +190,9 @@ export function KnowledgeCanvasEditor({
     panRef.current = pan
   }, [pan])
 
-  // Lock outer page scroll in Edit Mode so Canvas fits inside the viewport frame without screen scrolling
+  // Lock outer page scroll in Edit Mode or Full-Viewport Viewer so Canvas fits inside the viewport frame without screen scrolling
   useEffect(() => {
-    if (readOnly || typeof window === "undefined") return
+    if ((readOnly && !fullViewport) || typeof window === "undefined") return
     window.scrollTo(0, 0)
     const prevHtmlOverflow = document.documentElement.style.overflow
     const prevBodyOverflow = document.body.style.overflow
@@ -194,7 +202,7 @@ export function KnowledgeCanvasEditor({
       document.documentElement.style.overflow = prevHtmlOverflow
       document.body.style.overflow = prevBodyOverflow
     }
-  }, [readOnly])
+  }, [fullViewport, readOnly])
   const didAutoFitRef = useRef(false)
   const portDragRef = useRef<{ sourceId: string; dir: PortDir; moved: boolean } | null>(null)
   const dragStateRef = useRef<
@@ -1000,18 +1008,18 @@ export function KnowledgeCanvasEditor({
     <div
       className={cn(
         "relative flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-[#F8FAFC] text-slate-900 shadow-sm select-none",
-        readOnly
-          ? "h-[660px]"
-          : "h-[calc(100dvh-88px)] sm:h-[calc(100dvh-104px)] lg:h-[calc(100dvh-120px)] min-h-0",
+        !readOnly || fullViewport
+          ? "h-[calc(100dvh-88px)] sm:h-[calc(100dvh-104px)] lg:h-[calc(100dvh-120px)] min-h-0"
+          : "h-[660px]",
       )}
     >
       {/* ─── TOP HEADER BAR (Clean Light Mode) ─── */}
       <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-white px-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          {!readOnly && onCancel && (
+          {((!readOnly && onCancel) || (readOnly && onBack)) && (
             <button
               type="button"
-              onClick={onCancel}
+              onClick={onCancel || onBack}
               className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
@@ -1035,13 +1043,16 @@ export function KnowledgeCanvasEditor({
                 className="h-7 w-44 sm:w-64 rounded-md border border-transparent bg-transparent px-1.5 text-xs sm:text-sm font-semibold text-slate-900 placeholder:text-slate-400 hover:border-slate-200 focus:border-slate-400 focus:bg-slate-50 focus:outline-none"
               />
             )}
-            <span className="hidden md:inline text-xs text-slate-400 shrink-0">
-              • {dirty ? "Chưa lưu" : "Đã lưu"}
-            </span>
+            {!readOnly && (
+              <span className="hidden md:inline text-xs text-slate-400 shrink-0">
+                • {dirty ? "Chưa lưu" : "Đã lưu"}
+              </span>
+            )}
           </div>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {headerRightExtra}
           <button
             type="button"
             onClick={() => setExportModalOpen(true)}
@@ -2461,6 +2472,8 @@ export function KnowledgeCanvasEditor({
             </motion.aside>
           )}
         </AnimatePresence>
+
+        {overlaySheet}
       </div>
 
       {/* ─── EXPORT MODAL (Light Mode) ─── */}
